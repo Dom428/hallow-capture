@@ -1,0 +1,5 @@
+# build output
+HallowCapture.exe
+tests/CaptureTests.exe
+snaps/
+package/HallowCapture.exe

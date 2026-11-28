@@ -1,0 +1,119 @@
+// Hallow Capture - after a capture: a small card bottom-right with the picture and Copy, Save, Edit, Pin, OCR, Delete.
+// It never takes focus (WS_EX_NOACTIVATE) and hides by itself after 8 seconds unless the pointer is on it.
+// The pin window: the picture always on top, borderless - drag it, scroll to zoom, Esc (or double-click) closes it.
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace HallowCapture
+{
+    public class CaptureCard : Window
+    {
+        public BitmapSource Picture; public string File;
+        public Action OnCopy, OnSave, OnEdit, OnPin, OnOcr, OnDelete;
+        readonly DispatcherTimer hide = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        TextBlock line;
+
+        public CaptureCard(BitmapSource pic, string file, string note)
+        {
+            Picture = pic; File = file;
+            WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ShowActivated = false;
+            ResizeMode = ResizeMode.NoResize; SizeToContent = SizeToContent.WidthAndHeight; FontFamily = new FontFamily("Segoe UI"); FontSize = 12; Title = "Hallow Capture";
+            Foreground = Ui.Res("Text");
+            WinFlags.NoActivate(this, false);
+            Content = Build(note);
+            hide.Tick += (s, e) => { if (!IsMouseOver) { hide.Stop(); Close(); } };
+            MouseEnter += (s, e) => hide.Stop(); MouseLeave += (s, e) => { hide.Stop(); hide.Start(); };
+        }
+        FrameworkElement Build(string note)
+        {
+            var sp = new StackPanel { Width = 336 };
+            var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var close = Ui.IconBtn("Close", "Close", Close); close.Padding = new Thickness(6); close.Width = 26; close.Height = 26; DockPanel.SetDock(close, Dock.Right); head.Children.Add(close);
+            var title = Icons.WithText("camera", "Captured   " + (Picture == null ? "" : Picture.PixelWidth + " × " + Picture.PixelHeight), 13, Accent.Brush);
+            ((TextBlock)((StackPanel)title).Children[1]).FontWeight = FontWeights.SemiBold; ((TextBlock)((StackPanel)title).Children[1]).Foreground = Ui.Res("Text");
+            title.VerticalAlignment = VerticalAlignment.Center; head.Children.Add(title);
+            sp.Children.Add(head);
+            var img = new Image { Source = Picture, Stretch = Stretch.Uniform, MaxHeight = 180, MaxWidth = 336, HorizontalAlignment = HorizontalAlignment.Center };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            var frame = new Border { Background = Pal.B("#16121C"), CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = img, Height = 188, Cursor = Cursors.Hand, ToolTip = "Open in the editor" };
+            frame.MouseLeftButtonUp += (s, e) => Fire(OnEdit);
+            sp.Children.Add(frame);
+            line = new TextBlock { Text = note, Foreground = Ui.Res("Muted"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 2, 8) };
+            sp.Children.Add(line);
+            var row = new UniformGrid6();
+            row.Add(Btn("Copy", "Copy to the clipboard", () => Fire(OnCopy)));
+            row.Add(Btn("Save", File != null ? "Save a copy somewhere else" : "Save to your captures folder", () => Fire(OnSave)));
+            row.Add(Btn("Edit", "Crop, arrows, text, blur...", () => Fire(OnEdit)));
+            row.Add(Btn("Pin", "Keep it on top of everything", () => Fire(OnPin)));
+            row.Add(Btn("OCR", "Copy the text in it", () => Fire(OnOcr)));
+            row.Add(Btn("Delete", File != null ? "Move the file to the Recycle Bin" : "Throw it away", () => Fire(OnDelete)));
+            sp.Children.Add(row.Panel);
+            return new Border { Background = Ui.Res("Panel"), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 10, 12, 12), Child = sp, Margin = new Thickness(8) };
+        }
+        static FrameworkElement Btn(string label, string tip, Action a)
+        {
+            var b = new Button { Style = Ui.St("Btn"), ToolTip = tip, Padding = new Thickness(0, 6, 0, 5), Margin = new Thickness(2, 0, 2, 0) };
+            var st = new StackPanel();
+            var ic = Icons.Make(Icons.ForLabel(label), 14, Ui.Res("Text")); ic.HorizontalAlignment = HorizontalAlignment.Center; st.Children.Add(ic);
+            st.Children.Add(new TextBlock { Text = label, FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0) });
+            b.Content = st; b.Click += (s, e) => a();
+            return b;
+        }
+        void Fire(Action a) { if (a != null) a(); }
+        public void Note(string text) { if (line != null) line.Text = text; hide.Stop(); hide.Start(); }
+        public void ShowAt(Rect work)
+        {
+            Show(); UpdateLayout();
+            Left = work.Right - ActualWidth - 6; Top = work.Bottom - ActualHeight - 6;
+            hide.Start();
+        }
+        // a row of six equal buttons
+        class UniformGrid6
+        {
+            public readonly Grid Panel = new Grid(); int n;
+            public UniformGrid6() { for (int i = 0; i < 6; i++) Panel.ColumnDefinitions.Add(new ColumnDefinition()); }
+            public void Add(FrameworkElement e) { Grid.SetColumn(e, n++); Panel.Children.Add(e); }
+        }
+    }
+
+    public class PinWindow : Window
+    {
+        readonly BitmapSource pic; double zoom = 1; readonly Image img;
+        public Action<BitmapSource> CopyOut;
+        public PinWindow(BitmapSource picture)
+        {
+            pic = picture;
+            WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize;
+            Title = "Hallow Capture - Pin"; SizeToContent = SizeToContent.WidthAndHeight; FontFamily = new FontFamily("Segoe UI");
+            img = new Image { Source = pic, Stretch = Stretch.Fill }; RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            var g = new Grid(); g.Children.Add(img);
+            var tag = new Border { Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x16, 0x12, 0x1C)), CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 3), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+            var tagText = new TextBlock { Foreground = Brushes.White, FontSize = 11 }; tag.Child = tagText; g.Children.Add(tag);
+            Content = new Border { BorderBrush = new SolidColorBrush(Accent.Color), BorderThickness = new Thickness(1.5), Child = g, Background = Brushes.Black };
+            double fit = Math.Min(1, Math.Min(SystemParameters.WorkArea.Width * 0.7 / pic.PixelWidth, SystemParameters.WorkArea.Height * 0.7 / pic.PixelHeight));
+            SetZoom(fit);
+            MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) Close(); else try { DragMove(); } catch { } };
+            MouseWheel += (s, e) => { SetZoom(zoom * (e.Delta > 0 ? 1.1 : 1 / 1.1)); tagText.Text = Math.Round(zoom * 100) + "%"; tag.Visibility = Visibility.Visible; };
+            MouseLeave += (s, e) => tag.Visibility = Visibility.Collapsed;
+            KeyDown += (s, e) => { if (e.Key == Key.Escape) Close(); if (e.Key == Key.C && (Keyboard.Modifiers & ModifierKeys.Control) != 0 && CopyOut != null) CopyOut(pic); };
+            var menu = new ContextMenu();
+            var mc = new MenuItem { Header = "Copy" }; mc.Click += (s, e) => { if (CopyOut != null) CopyOut(pic); }; menu.Items.Add(mc);
+            var m1 = new MenuItem { Header = "Actual size (100%)" }; m1.Click += (s, e) => SetZoom(1); menu.Items.Add(m1);
+            var mx = new MenuItem { Header = "Close  (Esc)" }; mx.Click += (s, e) => Close(); menu.Items.Add(mx);
+            ContextMenu = menu;
+            ToolTip = "Drag to move · scroll to zoom · Esc or double-click closes";
+        }
+        public double Zoom { get { return zoom; } }
+        public void SetZoom(double z)
+        {
+            zoom = Math.Max(0.1, Math.Min(8, z));
+            // the picture is shown at its real pixel size on a 100% screen (WPF units = pixels at 96 dpi)
+            img.Width = Math.Max(24, pic.PixelWidth * zoom); img.Height = Math.Max(24, pic.PixelHeight * zoom);
+        }
+    }
+}
