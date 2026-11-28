@@ -331,7 +331,7 @@ namespace HallowCapture.Tests
             Ok(Family.Send("Capture", "open library", 3000) == "ok", "pipe: open library");
             var menu = Family.Send("Capture", "menu", 3000) ?? ""; Ok(menu.Contains("\"id\":\"library\""), "pipe: the menu has Capture library");
             Ok(Family.Send("Capture", "invoke library", 3000) == "ok", "pipe: invoke library");
-            var ping = Family.Send("Capture", "ping", 3000) ?? ""; Ok(ping.Contains("\"version\":\"1.2\""), "pipe: version 1.2");
+            var ping = Family.Send("Capture", "ping", 3000) ?? ""; Ok(ping.Contains("\"version\":\"" + HallowCapture.Program.Version + "\""), "pipe: version " + HallowCapture.Program.Version);
         }
     }
 }

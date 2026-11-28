@@ -35,6 +35,7 @@ namespace HallowCapture.Tests
                 Privacy(); Secrets(); Store(); History(); Editor(); HotkeyDefaults(); Names(); Bitmaps(); Overlay(); Theme(); WindowCapture(); OcrTest(); StatusNoLeak();
                 New11();   // tests\CaptureTests11.cs
                 New12();   // tests\CaptureTests12.cs
+                New121();   // testsCaptureTests121.cs
                 Pipe();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
