@@ -56,6 +56,7 @@ namespace HallowCapture
             Title = "Hallow Capture - Library"; Width = 1060; Height = 720; MinWidth = 720; MinHeight = 460; WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Ui.Prepare(this);
             Content = Build();
+            SizeChanged += (s, e) => FitTo(e.NewSize.Width);
             searchSoon.Tick += (s, e) => { searchSoon.Stop(); Fill(); };
             KeyDown += OnKey;
             Closed += (s, e) => { searchSoon.Stop(); if (h.CancelThumbs != null) h.CancelThumbs(); if (h.Closed != null) h.Closed(); };
@@ -79,13 +80,13 @@ namespace HallowCapture
             var chips = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
             foreach (var k in new[] { "all", "pictures", "recordings" })
             {
-                var kk = k; var rb = new RadioButton { Content = k == "all" ? "All" : k == "pictures" ? "Pictures" : "Recordings", Style = Ui.St("Chip"), GroupName = "kind", IsChecked = k == kind, Margin = new Thickness(0, 0, 6, 0) };
+                var kk = k; var rb = new RadioButton { Content = k == "all" ? "All" : k == "pictures" ? "Pictures" : "Recordings", Style = Ui.St("Pill"), GroupName = "kind", IsChecked = k == kind, Margin = new Thickness(0, 0, 6, 0) };
                 rb.Checked += (s, e) => { if (kind != kk) { kind = kk; Fill(); } }; chips.Children.Add(rb); chipOf[k] = rb;
             }
             DockPanel.SetDock(chips, Dock.Right); head.Children.Add(chips);
             var sg = new Grid();
             search.Style = Ui.St("Search"); sg.Children.Add(search);
-            var ph = new TextBlock { Text = "Search by name - or by the words in your pictures when text search is on", Foreground = Ui.Res("Muted"), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(36, 0, 0, 0) };
+            var ph = new TextBlock { Text = "Search by name - or by the words in your pictures when text search is on", Foreground = Ui.Res("Muted"), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(36, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             search.TextChanged += (s, e) => { ph.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; searchSoon.Stop(); searchSoon.Start(); };
             sg.Children.Add(ph);
             var mg = Icons.Make("magnifying-glass", 13, Ui.Res("Muted")); mg.HorizontalAlignment = HorizontalAlignment.Left; mg.Margin = new Thickness(12, 0, 0, 0); mg.IsHitTestVisible = false; sg.Children.Add(mg);
@@ -101,7 +102,7 @@ namespace HallowCapture
             DockPanel.SetDock(ocrRow, Dock.Top); root.Children.Add(ocrRow);
 
             // ---- bottom: the picked item and its actions
-            var bottom = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 10, 10, 10), Margin = new Thickness(0, 10, 0, 0) };
+            var bottom = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 10, 10, 10), Margin = new Thickness(0, 12, 0, 0) };   // 1.3: no line
             var bd = new DockPanel();
             DockPanel.SetDock(actions, Dock.Right); actions.VerticalAlignment = VerticalAlignment.Center; bd.Children.Add(actions);
             var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
@@ -114,11 +115,11 @@ namespace HallowCapture
             var body = new Grid();
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) });
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            monthList.Background = Brushes.Transparent; monthList.BorderThickness = new Thickness(0); monthList.Margin = new Thickness(0, 0, 12, 0);
+            monthList.Background = Brushes.Transparent; monthList.BorderThickness = new Thickness(0);
             ScrollViewer.SetHorizontalScrollBarVisibility(monthList, ScrollBarVisibility.Disabled);
             monthList.ItemContainerStyle = MonthItemStyle();
             monthList.SelectionChanged += (s, e) => { if (search.Text.Trim().Length == 0) Fill(); };
-            var monthCard = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(6), Child = monthList, Margin = new Thickness(0, 0, 12, 0) };
+            var monthCard = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(6), Child = monthList, Margin = new Thickness(0, 0, 12, 0) };
             body.Children.Add(monthCard);
             tileScroll.Content = tiles; Grid.SetColumn(tileScroll, 1); body.Children.Add(tileScroll);
             root.Children.Add(body);
@@ -225,7 +226,9 @@ namespace HallowCapture
             sp.Children.Add(new TextBlock { Text = it.Time.ToString("d MMM  HH:mm", System.Globalization.CultureInfo.InvariantCulture) + "  ·  " + Library.Size(it.Bytes), FontSize = 11.5, Margin = new Thickness(2, 6, 2, 0), Foreground = Ui.Res("Text") });
             string snippet = q != null && ocr && h.OcrText != null ? Snippet(h.OcrText(it), q) : null;
             sp.Children.Add(new TextBlock { Text = snippet ?? it.Name, FontSize = 10.5, Foreground = snippet != null ? Accent.Brush : Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 1, 2, 0) });
-            var tile = new Border { Width = 196, Padding = new Thickness(6), Margin = new Thickness(0, 0, 10, 10), CornerRadius = new CornerRadius(12), Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1.5), Child = sp, Cursor = Cursors.Hand, ToolTip = it.Name, Tag = it };
+            // 1.3: a card without a line - the picked one gets the accent outline, the one under the mouse a lighter surface
+            var tile = new Border { Width = 196, Padding = new Thickness(6), Margin = new Thickness(0, 0, 10, 10), CornerRadius = new CornerRadius(10), Background = Ui.Res("Panel"), BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1.5), Child = sp, Cursor = Cursors.Hand, ToolTip = it.Name, Tag = it };
+            tile.MouseEnter += (s, e) => tile.Background = Ui.Res("PanelHi"); tile.MouseLeave += (s, e) => tile.Background = Ui.Res("Panel");
             tile.MouseLeftButtonDown += (s, e) => { Select(it); if (e.ClickCount == 2) Run(h.Open, it); };
             tileOf[it] = tile;
             if (h.Thumb != null) h.Thumb(it, b => { if (b != null) { img.Source = b; wait.Visibility = Visibility.Collapsed; } });
@@ -244,7 +247,7 @@ namespace HallowCapture
 
         public void Select(LibItem it)
         {
-            if (selectedTile != null) selectedTile.BorderBrush = Ui.Res("Line");
+            if (selectedTile != null) selectedTile.BorderBrush = Brushes.Transparent;
             selected = it; Border t;
             selectedTile = it != null && tileOf.TryGetValue(it, out t) ? t : null;
             if (selectedTile != null) selectedTile.BorderBrush = Accent.Brush;
@@ -278,7 +281,10 @@ namespace HallowCapture
         }
         void Add(string label, string tip, Action a)
         {
-            var b = Ui.Btn(label, tip, a); b.Margin = new Thickness(6, 0, 0, 0); actions.Children.Add(b);
+            // 1.3: Open is the one filled button; the rest are quiet (icon only in a narrow window - the label stays the tooltip)
+            var b = label == "Open" ? Ui.AccentBtn(label, tip, a) : Ui.Ghost(label, tip, a); b.Margin = new Thickness(label == "Open" ? 0 : 4, 0, label == "Open" ? 4 : 0, 0);
+            if (label != "Open" && narrow) { b.Tag = "icon"; b.Padding = new Thickness(9, 7, 9, 7); b.ToolTip = label + " - " + tip; }
+            actions.Children.Add(b);   // Delete stays last (the Delete key presses it)
         }
         void Run(Func<LibItem, string> f, LibItem it) { if (f == null || it == null) return; var r = f(it); message.Text = r ?? ""; }
 
@@ -290,5 +296,8 @@ namespace HallowCapture
             else if (e.Key == Key.Enter && selected != null && !(Keyboard.FocusedElement is TextBox)) { Run(h.Open, selected); e.Handled = true; }
         }
         public void SetMessage(string m) { message.Text = m; }
+        // 1.3: narrow windows - the quiet actions show only their icons, so the picked item's name keeps room
+        bool narrow;
+        public void FitTo(double w) { var n = w < 1000; if (n == narrow) return; narrow = n; ShowSelected(); }
     }
 }

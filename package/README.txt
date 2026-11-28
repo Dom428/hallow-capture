@@ -1,9 +1,16 @@
-HALLOW CAPTURE 1.2 - screenshots, short recordings and a private clipboard history for Windows 11
+HALLOW CAPTURE 1.3 - screenshots, short recordings and a private clipboard history for Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+NEW IN 1.3
+- A cleaner, calmer look matching Hallow Hub: text tabs on top (Capture, Screenshots, Hotkeys, Clipboard), Library, a "..."
+  More menu and Settings on the right, a slim status bar. The Capture page has a tile for every kind of capture.
+- Calmer cards, clipboard history, library, editor, overlay and notices: no glowing frames, quiet buttons, slim scroll bars,
+  in light and dark. Every feature, setting and hotkey is where you expect it.
+- Fixed: clipboard history text was black in dark mode.
 
 NEW IN 1.2
 - Capture library (tray menu or the Library button): all your captures and recordings by month with thumbnails. Search by
@@ -12,7 +19,7 @@ NEW IN 1.2
   a few at a time while the library is open (paused during games). Stored encrypted for your Windows account; turning it
   off deletes it. Then you can find a screenshot by the words in it.
 - Copy for Discord (card, recording card, library): a JPG under 10 MB for pictures; recordings are made to fit your limit
-  (10, 25 or 50 MB - Settings) with Windows' own video encoder if they're bigger. Then just paste into the chat.
+  (10, 25 or 50 MB - the Screenshots page) with Windows' own video encoder if they're bigger. Then just paste into the chat.
 - Edit in Hallow Paint: shows on the card only when Hallow Paint is installed.
 
 NEW IN 1.1
@@ -53,7 +60,7 @@ SCREENSHOTS
 
 RECORDINGS
 - Record (window or tray menu, or your key): drag a region, click a window or press Enter for the screen. A red frame shows
-  what's recorded; Stop (or the key again) saves it as "Recording <date time>.mp4" (or .gif - Settings) next to your captures.
+  what's recorded; Stop (or the key again) saves it as "Recording <date time>.mp4" (or .gif - the Screenshots page) next to your captures.
   A card offers Play, Show in folder, Copy file and Delete. Up to 60 seconds, no sound.
 
 CLIPBOARD HISTORY (Ctrl+Alt+V)
@@ -64,7 +71,7 @@ CLIPBOARD HISTORY (Ctrl+Alt+V)
   (Hallow Keys, Hallow Authenticator, NordPass, KeePass, Bitwarden, 1Password and more) and anything an app marks private
   are never kept. Pause it any time. Things that look like passwords or one-time codes are forgotten after a minute.
   "Paste as file" pictures are put in your temp folder and deleted after a day.
-- Up to 200 items for 30 days by default (Settings).
+- Up to 200 items for 30 days by default (the Clipboard page).
 
 SAVING TO DOCUMENTS OR PICTURES?
 Windows' Ransomware protection (Controlled folder access) blocks apps there. If a save is blocked, Hallow Capture says so -

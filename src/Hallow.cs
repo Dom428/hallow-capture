@@ -86,6 +86,7 @@ namespace HallowCapture
             { "#2A2333", Look.LPanel2 }, { "#2E2639", Look.LPanel2 }, { "#3A3248", Look.LBorder }, { "#55496A", "#B4A8CC" }, { "#58566A", "#A39CB2" },
             { "#5A5268", "#A39CB2" }, { "#CDCAD6", "#FFFFFF" }, { "#6ED28C", Look.LGreen }, { "#ECE8F4", Look.LText }, { "#8F88A0", Look.LMuted },
             { "#A98BE0", Look.LLilac }, { "#C8414B", "#F6D5D8" }, { "#E05A64", Look.LRed }, { "#E0424C", Look.LRed }, { "#E0A030", Look.LAmber }, { "#FFB060", Look.LAmberText },
+            { "#CFC8DC", "#423B50" },   // 1.3: quiet text (ghost buttons, pills)
         };
         public static SolidColorBrush B(string hex) { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(Look.Pick(hex, Map))); }
         public static Color C(string hex) { return (Color)ColorConverter.ConvertFromString(Look.Pick(hex, Map)); }
@@ -211,7 +212,8 @@ namespace HallowCapture
             // 1.2.1: the text is reused - take it out of the previous notice first (the 2nd notice used to crash the app)
             var old = text.Parent as Panel; if (old != null) old.Children.Remove(text);
             sp.Children.Add(ic); sp.Children.Add(text); text.Text = msg; text.Foreground = Pal.B("#ECE8F4");
-            Content = new Border { Background = Pal.Tint(240, "#1C1724"), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 16, 10), Child = sp };
+            // 1.3: calm - a soft panel with a hairline (no accent frame); the accent stays on the icon
+            Content = new Border { Background = Pal.Tint(246, "#241E2E"), BorderBrush = Pal.B("#3A3248"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 16, 10), Child = sp, Margin = new Thickness(0) };
         }
     }
 
@@ -221,10 +223,18 @@ namespace HallowCapture
         public static Style St(string key) { return (Style)Application.Current.FindResource(key); }
         public static TextBlock Heading(string text) { return new TextBlock { Text = text, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6), Foreground = Res("Text") }; }
         public static TextBlock Small(string text) { return new TextBlock { Text = text, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Foreground = Res("Muted"), Margin = new Thickness(0, 2, 0, 0) }; }
-        public static TextBlock Label(string text) { return new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Pal.B("#A98BE0"), Margin = new Thickness(0, 0, 0, 8) }; }
+        // 1.3: section labels are small Muted capitals (Hallow Hub 2.28)
+        public static TextBlock Label(string text) { return new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Res("Muted"), Margin = new Thickness(0, 0, 0, 8) }; }
         public static Button Btn(string label, string tip, Action click) { var b = new Button { Content = label, Style = St("Btn"), ToolTip = tip }; if (click != null) b.Click += (s, e) => click(); return b; }
         public static Button IconBtn(string label, string tip, Action click) { var b = Btn(label, tip ?? label, click); b.Tag = "icon"; b.Padding = new Thickness(9, 7, 9, 7); return b; }
-        public static Border Card(UIElement child) { return new Border { Background = Res("Panel"), BorderBrush = Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(18, 14, 18, 16), Margin = new Thickness(0, 0, 0, 12), Child = child }; }
+        // 1.3: quiet secondary buttons - no fill or line until the mouse is on them
+        public static Button Ghost(string label, string tip, Action click) { var b = new Button { Content = label, Style = St("Ghost"), ToolTip = tip }; if (click != null) b.Click += (s, e) => click(); return b; }
+        public static Button GhostIcon(string label, string tip, Action click) { var b = Ghost(label, tip ?? label, click); b.Tag = "icon"; b.Padding = new Thickness(8, 7, 8, 7); return b; }
+        public static Button AccentBtn(string label, string tip, Action click) { var b = new Button { Content = label, Style = St("Accent"), ToolTip = tip }; if (click != null) b.Click += (s, e) => click(); return b; }
+        // 1.3: cards have no line - a slightly lighter surface and 10 px corners
+        public static Border Card(UIElement child) { return new Border { Background = Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(20, 16, 20, 18), Margin = new Thickness(0, 0, 0, 16), Child = child }; }
+        // a note inside a card (the Print Screen note, "Private by design"): one step lighter, no line
+        public static Border Note(UIElement child) { return new Border { Background = Res("PanelHi"), CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 12, 0, 0), Child = child }; }
         public static CheckBox Switch(string text, bool on, Action<bool> changed)
         {
             var c = new CheckBox { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsChecked = on, Style = St("Switch"), Margin = new Thickness(0, 4, 0, 4) };

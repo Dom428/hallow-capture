@@ -1,4 +1,6 @@
-// Hallow Capture - the main window: the capture buttons on top, then the settings (screenshots, hotkeys, clipboard history, look, about).
+// Hallow Capture - the main window. 1.3: the Hallow Hub look - semibold text tabs on top (Capture, Screenshots, Hotkeys, Clipboard),
+// Library, a "..." More menu and Settings (look, about) on the right, a slim status bar at the bottom. Every setting is where it was,
+// just on its own page instead of one long scroll.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -6,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -14,58 +17,172 @@ namespace HallowCapture
     public class MainWindow : Window
     {
         readonly Controller c;
-        TextBlock statusLine, historyCount, updateLine;
+        TextBlock statusLine, statusRight, historyCount, updateLine;
         readonly Dictionary<string, TextBox> keyBoxes = new Dictionary<string, TextBox>();
         readonly Dictionary<string, TextBlock> keyNotes = new Dictionary<string, TextBlock>();
+        readonly Dictionary<string, TextBlock> tileKeys = new Dictionary<string, TextBlock>();
+        readonly Dictionary<string, FrameworkElement> pages = new Dictionary<string, FrameworkElement>();
+        readonly Dictionary<string, ToggleButton> tabs = new Dictionary<string, ToggleButton>();
+        ScrollViewer body; Button libraryBtn, gearBtn; TextBlock brandHallow;
         bool closingForReal;
+        public static readonly string[] Pages = { "capture", "screenshots", "hotkeys", "clipboard", "settings" };
+        string page = "capture";
 
         public MainWindow(Controller controller)
         {
             c = controller;
-            Title = "Hallow Capture"; Width = 780; Height = 860; MinWidth = 640; MinHeight = 520; WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            Title = "Hallow Capture"; Width = 860; Height = 720; MinWidth = 640; MinHeight = 480; WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Ui.Prepare(this);
             Content = Build();
             Closing += (s, e) => { if (!closingForReal && !Snap.On) { e.Cancel = true; Hide(); } };
         }
         public void Rebuild() { Background = Ui.Res("Bg"); Foreground = Ui.Res("Text"); Content = Build(); Refresh(); }
+        public string Page { get { return page; } set { ShowPage(value); } }
 
         FrameworkElement Build()
         {
-            keyBoxes.Clear(); keyNotes.Clear();
-            var sp = new StackPanel { Margin = new Thickness(24, 18, 24, 24) };
-            // header
-            var head = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
-            var title = new StackPanel { Orientation = Orientation.Horizontal };
-            title.Children.Add(new TextBlock { Text = "HALLOW", FontSize = 22, FontWeight = FontWeights.Bold, Foreground = Accent.Brush, VerticalAlignment = VerticalAlignment.Center });
-            title.Children.Add(new TextBlock { Text = " Capture", FontSize = 22, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-            title.Children.Add(new TextBlock { Text = "  v" + Program.Version, FontSize = 12, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 4) });
-            head.Children.Add(title);
-            sp.Children.Add(head);
+            keyBoxes.Clear(); keyNotes.Clear(); tileKeys.Clear(); pages.Clear(); tabs.Clear();
+            var root = new DockPanel();
+            // ---- the top bar: name, text tabs, Library / More / Settings
+            var top = new Border { BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 0, 0, 1) };
+            var bar = new DockPanel { Margin = new Thickness(18, 0, 12, 0) };
+            var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
+            var logo = new Image { Source = Program.AppIcon(), Width = 22, Height = 22, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality); brand.Children.Add(logo);
+            brandHallow = new TextBlock { Text = "HALLOW ", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Accent.Brush, VerticalAlignment = VerticalAlignment.Center };
+            brand.Children.Add(brandHallow);
+            brand.Children.Add(new TextBlock { Text = "CAPTURE", FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            DockPanel.SetDock(brand, Dock.Left); bar.Children.Add(brand);
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            libraryBtn = Ui.Ghost("Library", "Browse your captures and recordings by month, search them, copy them for Discord", () => c.OpenLibrary()); libraryBtn.Margin = new Thickness(0, 0, 4, 0); right.Children.Add(libraryBtn);
+            var more = Ui.GhostIcon("More", "More - clipboard history, captures folder, updates, crash reports, quit", null); more.Margin = new Thickness(0, 0, 2, 0);
+            more.Click += (s, e) => { var m = MoreMenu(); m.PlacementTarget = more; m.Placement = PlacementMode.Bottom; m.IsOpen = true; };
+            right.Children.Add(more);
+            gearBtn = Ui.GhostIcon("Settings", "Settings - look, Hallow family, updates", () => ShowPage("settings")); right.Children.Add(gearBtn);
+            DockPanel.SetDock(right, Dock.Right); bar.Children.Add(right);
+            var tabRow = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (var p in new[] { "capture", "screenshots", "hotkeys", "clipboard" })
+            {
+                var name = p; var t = new ToggleButton { Content = p.ToUpperInvariant(), Style = Ui.St("Tab") };
+                t.Click += (s, e) => ShowPage(name); tabs[p] = t; tabRow.Children.Add(t);
+            }
+            bar.Children.Add(tabRow);
+            top.Child = bar; DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
 
-            // capture buttons
-            var acts = new WrapPanel();
-            Action<string, string, string> act = (label, tip, mode) => { var b = Ui.Btn(label, tip, () => Go(mode)); b.Margin = new Thickness(0, 0, 8, 8); b.Padding = new Thickness(14, 9, 14, 9); acts.Children.Add(b); };
-            act("Region", "Drag over any part of your screens", "region");
-            act("Window", "Click a window to capture it whole", "window");
-            act("Screen", "The screen the pointer is on", "screen");
-            act("All screens", "Every monitor in one picture", "all");
-            act("Scrolling", "Pick a window or the part that scrolls - it scrolls down by itself and stitches one long picture (Esc stops)", "scroll");
-            act("Record", "Record a region to " + (c.S.RecordFormat == "gif" ? "GIF" : "MP4") + " - up to 60 seconds, no sound, never while a full-screen game runs", "record");
-            act("Delayed", "Opens the region capture after " + c.S.Delay + " seconds - time to open a menu", "delayed");
-            act("Text (OCR)", "Drag over text to copy it (Windows' own OCR)", "ocr");
-            act("Colour", "Click any pixel to copy its #RRGGBB", "color");
-            var hb = Ui.Btn("Clipboard history", "Your recent copies", () => c.OpenHistory(IntPtr.Zero)); hb.Margin = new Thickness(0, 0, 8, 8); hb.Padding = new Thickness(14, 9, 14, 9); acts.Children.Add(hb);
-            var lb = Ui.Btn("Library", "Browse your captures and recordings by month, search them, copy them for Discord", () => c.OpenLibrary()); lb.Margin = new Thickness(0, 0, 8, 8); lb.Padding = new Thickness(14, 9, 14, 9); acts.Children.Add(lb);
-            var actCard = new StackPanel(); actCard.Children.Add(acts);
-            statusLine = Ui.Small(""); actCard.Children.Add(statusLine);
-            sp.Children.Add(Ui.Card(actCard));
+            // ---- the slim status bar
+            var status = new Border { BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(18, 6, 18, 7) };
+            var sd = new DockPanel();
+            statusRight = new TextBlock { FontSize = 11.5, Foreground = Ui.Res("Muted"), Margin = new Thickness(16, 0, 0, 0) }; DockPanel.SetDock(statusRight, Dock.Right); sd.Children.Add(statusRight);
+            statusLine = new TextBlock { FontSize = 11.5, Foreground = Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis }; sd.Children.Add(statusLine);
+            status.Child = sd; DockPanel.SetDock(status, Dock.Bottom); root.Children.Add(status);
 
-            sp.Children.Add(ScreenshotsCard());
-            sp.Children.Add(HotkeysCard());
-            sp.Children.Add(HistoryCard());
-            sp.Children.Add(LookCard());
-            sp.Children.Add(AboutCard());
-            return new ScrollViewer { Content = sp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            // ---- the pages
+            pages["capture"] = CapturePage();
+            pages["screenshots"] = PageOf(ScreenshotsCards());
+            pages["hotkeys"] = PageOf(HotkeysCards());
+            pages["clipboard"] = PageOf(HistoryCards());
+            pages["settings"] = PageOf(SettingsCards());
+            body = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+            root.Children.Add(body);
+            root.SizeChanged += (s, e) => FitTo(e.NewSize.Width);
+            ShowPage(page);
+            return root;
+        }
+        // rare actions: one menu instead of a row of buttons (all of them are also on their pages)
+        ContextMenu MoreMenu()
+        {
+            var m = new ContextMenu();
+            Action<string, string, Action> add = (h, icon, a) => { var mi = new MenuItem { Header = h, Icon = Icons.Make(icon, 13, Ui.Res("Muted")) }; mi.Click += (s, e) => a(); m.Items.Add(mi); };
+            add("Clipboard history", "clipboard", () => c.OpenHistory(IntPtr.Zero));
+            add("Open the captures folder", "folder-open", c.OpenFolder);
+            m.Items.Add(new Separator { Background = Ui.Res("Line"), Margin = new Thickness(6, 4, 6, 4) });
+            add(c.HasUpdate ? "Install the update" : "Check for updates", "arrows-rotate", () => { if (c.HasUpdate) c.InstallUpdate(this); else { c.CheckForUpdate(true); Refresh(); } });
+            add("Crash reports", "folder-open", OpenCrashes);
+            add("Settings", "gear", () => ShowPage("settings"));
+            m.Items.Add(new Separator { Background = Ui.Res("Line"), Margin = new Thickness(6, 4, 6, 4) });
+            add("Quit Hallow Capture", "power-off", () => c.Quit());
+            return m;
+        }
+        void OpenCrashes() { try { Directory.CreateDirectory(Crash.Dir); Process.Start("explorer.exe", "\"" + Crash.Dir + "\""); } catch { } }
+
+        public void ShowPage(string name)
+        {
+            if (!pages.ContainsKey(name ?? "")) name = "capture";
+            page = name;
+            foreach (var kv in tabs) kv.Value.IsChecked = kv.Key == name;
+            if (gearBtn != null) { gearBtn.Foreground = name == "settings" ? Ui.Res("Text") : Pal.B("#CFC8DC"); }
+            if (body != null) { body.Content = pages[name]; body.ScrollToTop(); }
+        }
+        // narrow windows: Library loses its label, the tabs and the name tighten, so nothing clips at the minimum width
+        public void FitTo(double w)
+        {
+            if (libraryBtn == null) return;
+            bool n1 = w < 820, n2 = w < 720;
+            libraryBtn.Tag = n1 ? "icon" : null; libraryBtn.Padding = n1 ? new Thickness(8, 7, 8, 7) : new Thickness(10, 6, 10, 6);
+            foreach (var t in tabs.Values) t.Padding = new Thickness(n2 ? 8 : 12, 0, n2 ? 8 : 12, 0);
+            brandHallow.Visibility = n2 ? Visibility.Collapsed : Visibility.Visible;
+            foreach (var k in tileKeys.Values) k.Visibility = w < 780 ? Visibility.Collapsed : Visibility.Visible;   // the keys are on the Hotkeys page too
+        }
+        // a page: centred, at most 860 wide, 24 px margins
+        static FrameworkElement PageOf(IEnumerable<FrameworkElement> parts)
+        {
+            var sp = new StackPanel { Margin = new Thickness(24, 20, 24, 12), MaxWidth = 860 };
+            foreach (var p in parts) sp.Children.Add(p);
+            return sp;
+        }
+
+        // ================================================================ Capture: the actions as tiles
+        FrameworkElement CapturePage()
+        {
+            var sp = new StackPanel { Margin = new Thickness(24, 20, 24, 12), MaxWidth = 860 };
+            sp.Children.Add(Ui.Label("TAKE A CAPTURE"));
+            var grid = new UniformGrid { Columns = 3 };
+            Action<string, string, string, string, bool> tile = (label, sub, tip, mode, primary) => grid.Children.Add(Tile(label, sub, tip, mode, primary));
+            tile("Region", "Drag over any part of your screens", "Drag over any part of your screens", "region", true);
+            tile("Window", "Click a window to capture it whole", "Click a window to capture it whole", "window", false);
+            tile("Screen", "The screen the pointer is on", "The screen the pointer is on", "screen", false);
+            tile("All screens", "Every monitor in one picture", "Every monitor in one picture", "all", false);
+            tile("Scrolling", "Scrolls down by itself, one long picture", "Pick a window or the part that scrolls - it scrolls down by itself and stitches one long picture (Esc stops)", "scroll", false);
+            tile("Record", (c.S.RecordFormat == "gif" ? "GIF" : "MP4") + ", up to 60 s, no sound", "Record a region to " + (c.S.RecordFormat == "gif" ? "GIF" : "MP4") + " - up to 60 seconds, no sound, never while a full-screen game runs", "record", false);
+            tile("Delayed", "A region after " + c.S.Delay + " seconds", "Opens the region capture after " + c.S.Delay + " seconds - time to open a menu", "delayed", false);
+            tile("Text (OCR)", "Drag over text to copy it", "Drag over text to copy it (Windows' own OCR)", "ocr", false);
+            tile("Colour", "Click any pixel for its #RRGGBB", "Click any pixel to copy its #RRGGBB", "color", false);
+            sp.Children.Add(grid);
+
+            sp.Children.Add(new Border { Height = 12 });
+            sp.Children.Add(Ui.Label("YOUR CAPTURES AND COPIES"));
+            var more = new UniformGrid { Columns = 2 };
+            more.Children.Add(Tile("Library", "Every capture and recording, by month - search, Copy for Discord", "Browse your captures and recordings by month, search them, copy them for Discord", "library", false));
+            more.Children.Add(Tile("Clipboard history", "Your recent copies - private, on this PC only", "Your recent copies", "history", false));
+            sp.Children.Add(more);
+            var black = Ui.Small("In a game that uses exclusive full screen, Windows gives screenshot tools a black picture - Hallow Clips' Ctrl+Alt+P takes screenshots inside games.");
+            black.Margin = new Thickness(2, 14, 2, 0); sp.Children.Add(black);
+            return sp;
+        }
+        Button Tile(string label, string sub, string tip, string mode, bool primary)
+        {
+            var b = new Button { Style = Ui.St(primary ? "AccentTile" : "Tile"), ToolTip = tip, Margin = new Thickness(0, 0, 10, 10), MinHeight = 76, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            var g = new DockPanel();
+            var ic = Icons.Make(Icons.ForLabel(label), 18, primary ? b.Foreground : Accent.Brush); ic.VerticalAlignment = VerticalAlignment.Top; ic.Margin = new Thickness(0, 1, 12, 0); DockPanel.SetDock(ic, Dock.Left); g.Children.Add(ic);
+            var keyId = mode == "library" ? null : mode == "history" ? "history" : Hotkeys.Actions.Contains(mode) ? mode : null;
+            var head = new DockPanel();
+            if (keyId != null)
+            {
+                var k = new TextBlock { FontSize = 11, Opacity = primary ? 0.75 : 1, Foreground = primary ? b.Foreground : Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+                DockPanel.SetDock(k, Dock.Right); head.Children.Add(k); tileKeys[keyId] = k;
+            }
+            head.Children.Add(new TextBlock { Text = label, FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+            var col = new StackPanel(); col.Children.Add(head);
+            col.Children.Add(new TextBlock { Text = sub, FontSize = 11.5, Opacity = primary ? 0.8 : 1, Foreground = primary ? b.Foreground : Ui.Res("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) });
+            g.Children.Add(col);
+            b.Content = g;
+            b.Click += (s, e) =>
+            {
+                if (mode == "library") c.OpenLibrary();
+                else if (mode == "history") c.OpenHistory(IntPtr.Zero);
+                else Go(mode);
+            };
+            return b;
         }
         void Go(string mode)
         {
@@ -74,21 +191,38 @@ namespace HallowCapture
             if (err != null) statusLine.Text = err;
         }
 
-        FrameworkElement ScreenshotsCard()
+        // ================================================================ Screenshots
+        // one setting row: the name on the left, the control, and an optional muted line under it
+        static FrameworkElement Row(string name, FrameworkElement control, string note)
         {
-            var s = c.S; var sp = new StackPanel();
-            sp.Children.Add(Ui.Label("SCREENSHOTS"));
-            sp.Children.Add(Ui.Switch("Copy every capture to the clipboard", s.AutoCopy, v => { s.AutoCopy = v; c.SettingsChanged(); }));
-            sp.Children.Add(Ui.Switch("Save every capture to your captures folder", s.AutoSave, v => { s.AutoSave = v; c.SettingsChanged(); }));
-            sp.Children.Add(Ui.Switch("Show the card after a capture (Copy, Save, Edit, Pin, OCR, Delete) - never over a full-screen game", s.ShowCard, v => { s.ShowCard = v; c.SettingsChanged(); }));
-            var row = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
-            var open = Ui.Btn("Open folder", "Open the captures folder", c.OpenFolder); open.Margin = new Thickness(6, 0, 0, 0); DockPanel.SetDock(open, Dock.Right);
-            var change = Ui.Btn("Change...", "Pick another folder", null); change.Margin = new Thickness(6, 0, 0, 0); DockPanel.SetDock(change, Dock.Right);
-            var reset = Ui.IconBtn("Reset", "Back to " + Paths.DefaultSaveRoot, null); reset.Margin = new Thickness(6, 0, 0, 0); DockPanel.SetDock(reset, Dock.Right);
+            var g = new Grid { Margin = new Thickness(0, 6, 0, 6) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) }); g.ColumnDefinitions.Add(new ColumnDefinition());
+            var l = new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 7, 0, 0) }; g.Children.Add(l);
+            var sp = new StackPanel(); control.HorizontalAlignment = HorizontalAlignment.Left; sp.Children.Add(control);
+            if (note != null) { var n = Ui.Small(note); n.Margin = new Thickness(0, 5, 0, 0); sp.Children.Add(n); }
+            Grid.SetColumn(sp, 1); g.Children.Add(sp);
+            return g;
+        }
+        IEnumerable<FrameworkElement> ScreenshotsCards()
+        {
+            var s = c.S;
+            var a = new StackPanel();
+            a.Children.Add(Ui.Label("AFTER A CAPTURE"));
+            a.Children.Add(Ui.Switch("Copy every capture to the clipboard", s.AutoCopy, v => { s.AutoCopy = v; c.SettingsChanged(); }));
+            a.Children.Add(Ui.Switch("Save every capture to your captures folder", s.AutoSave, v => { s.AutoSave = v; c.SettingsChanged(); }));
+            a.Children.Add(Ui.Switch("Show the card after a capture (Copy, Save, Edit, Pin, OCR, Delete) - never over a full-screen game", s.ShowCard, v => { s.ShowCard = v; c.SettingsChanged(); }));
+            yield return Ui.Card(a);
+
+            var f = new StackPanel();
+            f.Children.Add(Ui.Label("CAPTURES FOLDER"));
+            var row = new DockPanel();
+            var open = Ui.Ghost("Open folder", "Open the captures folder", c.OpenFolder); open.Margin = new Thickness(4, 0, 0, 0); DockPanel.SetDock(open, Dock.Right);
+            var change = Ui.Btn("Change...", "Pick another folder", null); change.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(change, Dock.Right);
+            var reset = Ui.GhostIcon("Reset", "Back to " + (Snap.On ? @"C:\Users\you\Hallow Captures" : Paths.DefaultSaveRoot), null); reset.Margin = new Thickness(4, 0, 0, 0); DockPanel.SetDock(reset, Dock.Right);
             var folder = new TextBox { Text = s.SaveFolderRoot, IsReadOnly = true, Style = Ui.St("Field") };
-            row.Children.Add(open); row.Children.Add(change); row.Children.Add(reset); row.Children.Add(folder);
-            sp.Children.Add(row);
-            var note = Ui.Small(""); sp.Children.Add(note);
+            row.Children.Add(open); row.Children.Add(reset); row.Children.Add(change); row.Children.Add(folder);
+            f.Children.Add(row);
+            var note = Ui.Small(""); note.Margin = new Thickness(0, 8, 0, 0); f.Children.Add(note);
             Action noteFor = () =>
             {
                 note.Text = "Each month gets its own folder (" + DateTime.Now.ToString("yyyy-MM") + "). " + (Naming.LikelyProtected(s.SaveFolderRoot)
@@ -103,55 +237,51 @@ namespace HallowCapture
                     if (d.ShowDialog() == System.Windows.Forms.DialogResult.OK) { s.SaveRoot = d.SelectedPath; folder.Text = s.SaveFolderRoot; c.SettingsChanged(); noteFor(); }
             };
             reset.Click += (o, e) => { s.SaveRoot = null; folder.Text = s.SaveFolderRoot; c.SettingsChanged(); noteFor(); };
-            var fr = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-            fr.Children.Add(new TextBlock { Text = "Format", VerticalAlignment = VerticalAlignment.Center, Width = 110 });
+            yield return Ui.Card(f);
+
+            var fo = new StackPanel();
+            fo.Children.Add(Ui.Label("FORMATS"));
             // WebP only shows up when Windows has a WebP encoder (WIC) - most PCs only have the decoder
             var fmts = Img.WebPAvailable ? new[] { "png", "jpg", "webp" } : new[] { "png", "jpg" };
-            var fmt = new ComboBox { Style = Ui.St("Combo"), Width = 170, ItemsSource = fmts.Select(f => f == "png" ? "PNG" : f == "jpg" ? "JPG (smaller files)" : "WebP (smallest)").ToList(), SelectedIndex = Math.Max(0, Array.IndexOf(fmts, s.Format)) };
+            var fmt = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = fmts.Select(x => x == "png" ? "PNG" : x == "jpg" ? "JPG (smaller files)" : "WebP (smallest)").ToList(), SelectedIndex = Math.Max(0, Array.IndexOf(fmts, s.Format)) };
             fmt.SelectionChanged += (o, e) => { s.Format = fmts[Math.Max(0, fmt.SelectedIndex)]; c.SettingsChanged(); };
-            fr.Children.Add(fmt);
-            fr.Children.Add(new TextBlock { Text = "Delay", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24, 0, 10, 0) });
-            var dl = new ComboBox { Style = Ui.St("Combo"), Width = 110, ItemsSource = new[] { "3 seconds", "5 seconds", "10 seconds" }, SelectedIndex = s.Delay == 3 ? 0 : s.Delay == 10 ? 2 : 1 };
+            fo.Children.Add(Row("Format", fmt, null));
+            var dl = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = new[] { "3 seconds", "5 seconds", "10 seconds" }, SelectedIndex = s.Delay == 3 ? 0 : s.Delay == 10 ? 2 : 1 };
             dl.SelectionChanged += (o, e) => { s.Delay = dl.SelectedIndex == 0 ? 3 : dl.SelectedIndex == 2 ? 10 : 5; c.SettingsChanged(); };
-            fr.Children.Add(dl);
-            sp.Children.Add(fr);
-            var rr = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-            rr.Children.Add(new TextBlock { Text = "Recordings", VerticalAlignment = VerticalAlignment.Center, Width = 110 });
-            var rf = new ComboBox { Style = Ui.St("Combo"), Width = 170, ItemsSource = new[] { "MP4 video", "GIF animation" }, SelectedIndex = s.RecordFormat == "gif" ? 1 : 0 };
+            fo.Children.Add(Row("Delay", dl, null));
+            var rf = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = new[] { "MP4 video", "GIF animation" }, SelectedIndex = s.RecordFormat == "gif" ? 1 : 0 };
             rf.SelectionChanged += (o, e) => { s.RecordFormat = rf.SelectedIndex == 1 ? "gif" : "mp4"; c.SettingsChanged(); };
-            rr.Children.Add(rf);
-            rr.Children.Add(new TextBlock { Text = "Up to 60 s, no sound, saved next to your captures. MP4 uses Windows' own H.264 encoder (GIF if it's missing).", Foreground = Ui.Res("Muted"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), MaxWidth = 380 });
-            sp.Children.Add(rr);
+            fo.Children.Add(Row("Recordings", rf, "Up to 60 s, no sound, saved next to your captures. MP4 uses Windows' own H.264 encoder (GIF if it's missing)."));
             // 1.2: Copy for Discord and the library's text search
-            var dr = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-            dr.Children.Add(new TextBlock { Text = "Discord limit", VerticalAlignment = VerticalAlignment.Center, Width = 110 });
-            var dlim = new ComboBox { Style = Ui.St("Combo"), Width = 170, ItemsSource = Discord.Limits.Select(n => n + " MB" + (n == 10 ? " (free)" : n == 50 ? " (Nitro Basic)" : "")).ToList(), SelectedIndex = Math.Max(0, Array.IndexOf(Discord.Limits, s.DiscordLimitMb)) };
+            var dlim = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = Discord.Limits.Select(n => n + " MB" + (n == 10 ? " (free)" : n == 50 ? " (Nitro Basic)" : "")).ToList(), SelectedIndex = Math.Max(0, Array.IndexOf(Discord.Limits, s.DiscordLimitMb)) };
             dlim.SelectionChanged += (o, e) => { s.DiscordLimitMb = Discord.Limits[Math.Max(0, dlim.SelectedIndex)]; c.SettingsChanged(); };
-            dr.Children.Add(dlim);
-            dr.Children.Add(new TextBlock { Text = "\"Copy for Discord\" keeps recordings under this (re-encoded with Windows' Media Foundation when bigger). Pictures become a JPG under 10 MB.", Foreground = Ui.Res("Muted"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), MaxWidth = 380 });
-            sp.Children.Add(dr);
-            sp.Children.Add(Ui.Switch("Library text search - read the words in my pictures with Windows' OCR so I can search them (on this PC only, stored encrypted; off deletes it)", s.OcrSearch, v => c.SetOcrSearch(v)));
-            sp.Children.Add(Ui.Small("In a game that uses exclusive full screen, Windows gives screenshot tools a black picture - Hallow Clips' Ctrl+Alt+P takes screenshots inside games."));
-            return Ui.Card(sp);
+            fo.Children.Add(Row("Discord limit", dlim, "\"Copy for Discord\" keeps recordings under this (re-encoded with Windows' Media Foundation when bigger). Pictures become a JPG under 10 MB."));
+            yield return Ui.Card(fo);
+
+            var lib = new StackPanel();
+            lib.Children.Add(Ui.Label("LIBRARY"));
+            lib.Children.Add(Ui.Switch("Library text search - read the words in my pictures with Windows' OCR so I can search them (on this PC only, stored encrypted; off deletes it)", s.OcrSearch, v => c.SetOcrSearch(v)));
+            yield return Ui.Card(lib);
         }
 
-        FrameworkElement HotkeysCard()
+        // ================================================================ Hotkeys
+        IEnumerable<FrameworkElement> HotkeysCards()
         {
             var sp = new StackPanel();
             sp.Children.Add(Ui.Label("HOTKEYS"));
             sp.Children.Add(Ui.Small("Click a box and press the keys you want (Backspace clears it). Win+Shift+S and Win+V stay Windows' own."));
             var grid = new Grid { Margin = new Thickness(0, 10, 0, 0) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); grid.ColumnDefinitions.Add(new ColumnDefinition());
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 150, MaxWidth = 240 }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(180) }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             int r = 0;
             foreach (var a in Hotkeys.Actions)
             {
                 grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                var lab = new TextBlock { Text = Hotkeys.Label(a), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 0, 4) };
+                var lab = new TextBlock { Text = Hotkeys.Label(a), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 8, 4), TextTrimming = TextTrimming.CharacterEllipsis };
                 Grid.SetRow(lab, r); grid.Children.Add(lab);
-                var box = new TextBox { Style = Ui.St("Field"), IsReadOnly = true, Cursor = Cursors.Hand, Margin = new Thickness(0, 4, 8, 4), ToolTip = "Click, then press the keys" };
+                var box = new TextBox { Style = Ui.St("Field"), IsReadOnly = true, Cursor = Cursors.Hand, Margin = new Thickness(0, 4, 4, 4), ToolTip = "Click, then press the keys" };
                 var action = a; Recorder(box, action);
                 Grid.SetRow(box, r); Grid.SetColumn(box, 1); grid.Children.Add(box); keyBoxes[a] = box;
-                var reset = Ui.IconBtn("Reset", "Back to the default", () => { c.S.Keys.Remove(action); c.SettingsChanged(); c.ApplyHotkeys(); Refresh(); });
+                var reset = Ui.GhostIcon("Reset", "Back to the default", () => { c.S.Keys.Remove(action); c.SettingsChanged(); c.ApplyHotkeys(); Refresh(); });
                 reset.Margin = new Thickness(0, 4, 8, 4); Grid.SetRow(reset, r); Grid.SetColumn(reset, 2); grid.Children.Add(reset);
                 var note = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Foreground = Ui.Res("Muted") };
                 Grid.SetRow(note, r); Grid.SetColumn(note, 3); grid.Children.Add(note); keyNotes[a] = note;
@@ -159,16 +289,15 @@ namespace HallowCapture
             }
             sp.Children.Add(grid);
             var prt = c.PrtScOpensSnipping;
-            var box2 = new Border { Background = Pal.B("#1A1522"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 12, 0, 0) };
             var bs = new StackPanel();
             bs.Children.Add(new TextBlock { Text = prt ? "The Print Screen key opens Windows' Snipping Tool on this PC" : "The Print Screen key is free on this PC", FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             bs.Children.Add(Ui.Small(prt
                 ? "So Hallow Capture uses Ctrl+PrtSc for a region instead. To use PrtSc on its own: Windows Settings > Accessibility > Keyboard > turn off \"Use the Print screen key to open screen capture\", then press Reset next to \"Capture a region\" (or restart Hallow Capture). Hallow Capture never changes that setting itself."
                 : "Windows' \"Use the Print screen key to open screen capture\" is off, so PrtSc captures a region with Hallow Capture."));
-            var open = Ui.Btn("Open Windows keyboard settings", "Opens Windows Settings > Accessibility > Keyboard (you change it there)", () => { try { Process.Start("ms-settings:easeofaccess-keyboard"); } catch { } });
-            open.HorizontalAlignment = HorizontalAlignment.Left; open.Margin = new Thickness(0, 8, 0, 0); bs.Children.Add(open);
-            box2.Child = bs; sp.Children.Add(box2);
-            return Ui.Card(sp);
+            var open = Ui.Ghost("Open Windows keyboard settings", "Opens Windows Settings > Accessibility > Keyboard (you change it there)", () => { try { Process.Start("ms-settings:easeofaccess-keyboard"); } catch { } });
+            open.HorizontalAlignment = HorizontalAlignment.Left; open.Margin = new Thickness(-10, 6, 0, -4); bs.Children.Add(open);
+            sp.Children.Add(Ui.Note(bs));
+            yield return Ui.Card(sp);
         }
         void Recorder(TextBox box, string action)
         {
@@ -193,66 +322,76 @@ namespace HallowCapture
             box.PreviewKeyUp += (s, e) => { if ((e.Key == Key.System ? e.SystemKey : e.Key) == Key.Snapshot) take(s, e); };   // Windows only sends PrtSc's key-up
         }
 
-        FrameworkElement HistoryCard()
+        // ================================================================ Clipboard history
+        IEnumerable<FrameworkElement> HistoryCards()
         {
             var s = c.S; var sp = new StackPanel();
-            sp.Children.Add(Ui.Label("CLIPBOARD HISTORY"));
+            var head = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+            var openH = Ui.AccentBtn("Clipboard history", "Open your recent copies (" + Hotkeys.Effective(s, "history", c.PrtScOpensSnipping) + ")", () => c.OpenHistory(IntPtr.Zero));
+            openH.Content = "Open history"; openH.VerticalAlignment = VerticalAlignment.Top; DockPanel.SetDock(openH, Dock.Right); head.Children.Add(openH);
+            head.Children.Add(Ui.Label("CLIPBOARD HISTORY"));
+            sp.Children.Add(head);
             sp.Children.Add(Ui.Switch("Keep a clipboard history (" + Hotkeys.Effective(s, "history", c.PrtScOpensSnipping) + " opens it)", s.HistoryOn, v => { s.HistoryOn = v; c.SettingsChanged(); }));
             sp.Children.Add(Ui.Switch("Pause history - nothing new is kept until you turn this off", s.HistoryPaused, v => c.SetPaused(v)));
             sp.Children.Add(Ui.Switch("Forget items that look like passwords or codes after 1 minute", s.ForgetSecrets, v => { s.ForgetSecrets = v; c.SettingsChanged(); }));
-            var lim = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-            lim.Children.Add(new TextBlock { Text = "Keep up to", VerticalAlignment = VerticalAlignment.Center, Width = 110 });
+            yield return Ui.Card(sp);
+
+            var k = new StackPanel();
+            k.Children.Add(Ui.Label("HOW MUCH TO KEEP"));
+            var lim = new WrapPanel();
             var counts = new[] { 50, 100, 200, 500, 1000 };
             var mx = new ComboBox { Style = Ui.St("Combo"), Width = 120, ItemsSource = counts.Select(n => n + " items").ToList(), SelectedIndex = Math.Max(0, Array.IndexOf(counts, s.MaxItems)) };
             if (Array.IndexOf(counts, s.MaxItems) < 0) mx.SelectedIndex = 2;
             mx.SelectionChanged += (o, e) => { s.MaxItems = counts[mx.SelectedIndex]; c.SettingsChanged(); };
+            lim.Children.Add(new TextBlock { Text = "Keep up to", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
             lim.Children.Add(mx);
-            lim.Children.Add(new TextBlock { Text = "for", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 10, 0) });
+            lim.Children.Add(new TextBlock { Text = "for", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 10, 0) });
             var days = new[] { 1, 7, 30, 90 };
             var dd = new ComboBox { Style = Ui.St("Combo"), Width = 110, ItemsSource = days.Select(n => n == 1 ? "1 day" : n + " days").ToList(), SelectedIndex = Array.IndexOf(days, s.MaxDays) < 0 ? 2 : Array.IndexOf(days, s.MaxDays) };
             dd.SelectionChanged += (o, e) => { s.MaxDays = days[dd.SelectedIndex]; c.SettingsChanged(); };
             lim.Children.Add(dd);
-            var clear = Ui.Btn("Clear all...", "Clear the history (pinned items stay)", () => { if (c.AskClear(this)) Refresh(); }); clear.Margin = new Thickness(16, 0, 0, 0);
+            var clear = Ui.Ghost("Clear all...", "Clear the history (pinned items stay)", () => { if (c.AskClear(this)) Refresh(); }); clear.Margin = new Thickness(12, 0, 0, 0);
             lim.Children.Add(clear);
-            sp.Children.Add(lim);
-            historyCount = Ui.Small(""); historyCount.Margin = new Thickness(0, 8, 0, 0); sp.Children.Add(historyCount);
-            var priv = new Border { Background = Pal.B("#1A1522"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 10, 0, 0) };
+            k.Children.Add(lim);
+            historyCount = Ui.Small(""); historyCount.Margin = new Thickness(0, 10, 0, 0); k.Children.Add(historyCount);
             var ps = new StackPanel();
-            ps.Children.Add(Icons.WithText("shield-halved", "Private by design", 13, Accent.Brush));
-            ((TextBlock)((StackPanel)ps.Children[0]).Children[1]).FontWeight = FontWeights.SemiBold; ((TextBlock)((StackPanel)ps.Children[0]).Children[1]).Foreground = Ui.Res("Text");
-            ps.Children.Add(Ui.Small("Encrypted for your Windows account (DPAPI) in " + Paths.HistoryDir + ". Never synced, never sent anywhere, and other Hallow apps only ever see how many items there are. " +
+            var pt = Icons.WithText("shield-halved", "Private by design", 13, Accent.Brush);
+            ((TextBlock)((StackPanel)pt).Children[1]).FontWeight = FontWeights.SemiBold; ((TextBlock)((StackPanel)pt).Children[1]).Foreground = Ui.Res("Text");
+            ps.Children.Add(pt);
+            ps.Children.Add(Ui.Small("Encrypted for your Windows account (DPAPI) in " + (Snap.On ? @"C:\Users\you\AppData\Roaming\HallowCapture\history" : Paths.HistoryDir) + ". Never synced, never sent anywhere, and other Hallow apps only ever see how many items there are. " +
                 "Not kept: copies from password managers (Hallow Keys, Hallow Authenticator, NordPass, KeePass, Bitwarden, 1Password and more), anything an app marks private, and nothing while history is paused."));
-            priv.Child = ps; sp.Children.Add(priv);
-            return Ui.Card(sp);
+            k.Children.Add(Ui.Note(ps));
+            yield return Ui.Card(k);
         }
 
-        FrameworkElement LookCard()
+        // ================================================================ Settings (the gear): look and Hallow family, about
+        IEnumerable<FrameworkElement> SettingsCards()
         {
+            var title = Icons.WithText("gear", "Settings", 16, Accent.Brush);
+            var tt = (TextBlock)((StackPanel)title).Children[1]; tt.FontSize = 18; tt.FontWeight = FontWeights.SemiBold; tt.Foreground = Ui.Res("Text");
+            title.Margin = new Thickness(2, 0, 0, 16);
+            yield return title;
             var s = c.S; var sp = new StackPanel();
             sp.Children.Add(Ui.Label("LOOK AND HALLOW FAMILY"));
-            var lr = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
-            lr.Children.Add(new TextBlock { Text = "Light or dark", VerticalAlignment = VerticalAlignment.Center, Width = 110 });
             var looks = new[] { Look.Follow, Look.Light, Look.Dark };
             var lk = new ComboBox { Style = Ui.St("Combo"), Width = 230, ItemsSource = new[] { "Same as Hallow (theme.json)", "Light", "Dark" }, SelectedIndex = Math.Max(0, Array.IndexOf(looks, s.Look)) };
             lk.SelectionChanged += (o, e) => { s.Look = looks[lk.SelectedIndex]; c.SettingsChanged(); Dispatcher.BeginInvoke(new Action(() => c.ApplyLook(true))); };
-            lr.Children.Add(lk); sp.Children.Add(lr);
+            sp.Children.Add(Row("Light or dark", lk, null));
             sp.Children.Add(Ui.Switch("Use the Hallow accent colour (from Hallow Toolkit)", s.UseHallowAccent, v => { s.UseHallowAccent = v; c.SettingsChanged(); Dispatcher.BeginInvoke(new Action(() => c.ApplyLook(true))); }));
             sp.Children.Add(Ui.Switch("Use the Hallow icon (when Hallow Hub runs, Capture is in its tray menu instead of having its own icon)", s.UseHallowIcon, v => { s.UseHallowIcon = v; c.SettingsChanged(); }));
-            return Ui.Card(sp);
-        }
+            yield return Ui.Card(sp);
 
-        FrameworkElement AboutCard()
-        {
-            var sp = new StackPanel();
-            sp.Children.Add(Ui.Label("ABOUT"));
-            updateLine = Ui.Small(""); sp.Children.Add(updateLine);
-            var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var ab = new StackPanel();
+            ab.Children.Add(Ui.Label("ABOUT"));
+            updateLine = new TextBlock { TextWrapping = TextWrapping.Wrap }; ab.Children.Add(updateLine);
+            var row = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             var up = Ui.Btn("Check for updates", "Looks for a newer version on GitHub (asks before installing)", () => { if (c.HasUpdate) c.InstallUpdate(this); else { c.CheckForUpdate(true); Refresh(); } }); up.Margin = new Thickness(0, 0, 8, 0); row.Children.Add(up);
-            var cr = Ui.Btn("Crash reports", "Reports stay on this PC", () => { try { Directory.CreateDirectory(Crash.Dir); Process.Start("explorer.exe", "\"" + Crash.Dir + "\""); } catch { } }); cr.Margin = new Thickness(0, 0, 8, 0); row.Children.Add(cr);
-            var q = Ui.Btn("Quit", "Close Hallow Capture (hotkeys and history stop)", () => c.Quit()); row.Children.Add(q);
-            sp.Children.Add(row);
-            sp.Children.Add(Ui.Small("OCR uses Windows' own text recognition" + (Snap.On ? "" : (Ocr.Language != null ? " (" + Ocr.Language + ")" : " - no OCR language is installed")) + ", on this PC only. Icons: Font Awesome Free (CC BY 4.0)."));
-            return Ui.Card(sp);
+            var cr = Ui.Ghost("Crash reports", "Reports stay on this PC", OpenCrashes); cr.Margin = new Thickness(0, 0, 4, 0); row.Children.Add(cr);
+            var q = Ui.Ghost("Quit", "Close Hallow Capture (hotkeys and history stop)", () => c.Quit()); row.Children.Add(q);
+            ab.Children.Add(row);
+            var lic = Ui.Small("OCR uses Windows' own text recognition" + (Snap.On ? "" : (Ocr.Language != null ? " (" + Ocr.Language + ")" : " - no OCR language is installed")) + ", on this PC only. Icons: Font Awesome Free (CC BY 4.0).");
+            lic.Margin = new Thickness(0, 12, 0, 0); ab.Children.Add(lic);
+            yield return Ui.Card(ab);
         }
 
         public void Refresh()
@@ -268,7 +407,11 @@ namespace HallowCapture
                 note.Text = hit ? "taken by another app" : c.S.Key(kv.Key) == null ? "default" : "";
                 note.Foreground = hit ? Pal.B("#FFB060") : Ui.Res("Muted");
             }
-            statusLine.Text = (taken.Count > 0 ? "Taken by another app: " + string.Join(", ", taken) + ".  " : "") + c.S.Today(DateTime.Now) + " captures today" + (c.S.HistoryPaused ? "  ·  clipboard history paused" : "");
+            foreach (var kv in tileKeys) { string k; kv.Value.Text = keys.TryGetValue(kv.Key, out k) && !string.IsNullOrEmpty(k) ? k : ""; }
+            var today = c.S.Today(DateTime.Now);
+            statusLine.Text = (taken.Count > 0 ? "Taken by another app: " + string.Join(", ", taken) + "   ·   " : "") + (today == 1 ? "1 capture today" : today + " captures today") + (c.S.HistoryPaused ? "   ·   clipboard history paused" : "");
+            statusLine.Foreground = taken.Count > 0 ? Pal.B("#FFB060") : Ui.Res("Muted");
+            statusRight.Text = (c.S.HistoryOn ? c.Store.Items.Count + (c.Store.Items.Count == 1 ? " copy" : " copies") + " in the history" : "Clipboard history off") + "   ·   v" + Program.Version;
             if (historyCount != null) historyCount.Text = c.Store.Items.Count + (c.Store.Items.Count == 1 ? " item" : " items") + " in the history (" + c.Store.Items.Count(i => i.Pinned) + " pinned).";
             if (updateLine != null) updateLine.Text = "Hallow Capture " + Program.Version + ".  " + (c.UpdateText ?? "Checks GitHub for updates once a day and always asks before installing.");
         }

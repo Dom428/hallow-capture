@@ -154,7 +154,7 @@ namespace HallowCapture
         readonly TextBlock posText = new TextBlock { FontSize = 11.5, Foreground = Brushes.White, FontFamily = new FontFamily("Consolas") };
         readonly TextBlock colText = new TextBlock { FontSize = 11.5, Foreground = Brushes.White, FontFamily = new FontFamily("Consolas"), FontWeight = FontWeights.SemiBold };
         readonly Border swatch = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(3), BorderBrush = Brushes.White, BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 6, 0) };
-        readonly Border hint = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 7, 14, 8), IsHitTestVisible = false };
+        readonly Border hint = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(16, 8, 16, 9), IsHitTestVisible = false };
         const int LoupeCells = 17; const double LoupeSize = 136;
 
         public OverlayWindow(CaptureOverlay owner, MonitorInfo mon, BitmapSource slice)
@@ -183,7 +183,7 @@ namespace HallowCapture
             info.Children.Add(posText);
             var cl = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) }; cl.Children.Add(swatch); cl.Children.Add(colText); info.Children.Add(cl);
             var lsp = new StackPanel(); lsp.Children.Add(zg); lsp.Children.Add(info);
-            loupe.Child = lsp; loupe.Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x16, 0x12, 0x1C)); loupe.BorderBrush = new SolidColorBrush(accent);
+            loupe.Child = lsp; loupe.Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x16, 0x12, 0x1C)); loupe.BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)); loupe.BorderThickness = new Thickness(1);   // 1.3: a neutral hairline
             canvas.Children.Add(loupe);
             // the hint at the top of the primary monitor
             var ht = new TextBlock { Foreground = Brushes.White, FontSize = 12.5 };
@@ -193,7 +193,7 @@ namespace HallowCapture
                 : o.Mode == OverlayMode.Scroll ? "Scrolling capture: drag over the part that scrolls, or click a window   ·   Esc cancels"
                 : o.Mode == OverlayMode.Record ? "Record: drag a region, click a window or Enter for this screen   ·   Esc cancels"
                 : "Drag to capture a region   ·   click a window   ·   Enter: this screen   ·   C copies the colour   ·   Esc cancels";
-            hint.Child = ht; hint.Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x16, 0x12, 0x1C)); hint.BorderBrush = new SolidColorBrush(accent); hint.BorderThickness = new Thickness(1);
+            hint.Child = ht; hint.Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x16, 0x12, 0x1C)); hint.BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)); hint.BorderThickness = new Thickness(1);   // 1.3: calm - no accent frame
             hint.Visibility = mon.Primary ? Visibility.Visible : Visibility.Collapsed;
             canvas.Children.Add(hint);
             Content = grid;

@@ -33,7 +33,7 @@ namespace HallowCapture
                 Child = new TextBlock { Text = format.ToUpperInvariant() + ", no sound", FontSize = 11, Foreground = Ui.Res("Muted") } });
             var stop = new Button { Content = "Stop", Style = Ui.St("Accent"), ToolTip = "Stop and save the recording (or press the record key again)" }; stop.Click += (s, e) => { if (OnStop != null) OnStop(); };
             sp.Children.Add(stop);
-            Content = new Border { Background = Ui.Res("Panel"), BorderBrush = Pal.B("#E0424C"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 7, 8, 7), Child = sp, Margin = new Thickness(4) };
+            Content = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 7, 8, 7), Child = sp, Margin = new Thickness(4) };   // 1.3: the red dot says it all - a calm hairline
             SetTime(0);
         }
         public void SetTime(long ms)
@@ -91,7 +91,7 @@ namespace HallowCapture
             WinFlags.NoActivate(this, false);
             var sp = new StackPanel { Width = 336 };
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-            var close = Ui.IconBtn("Close", "Close", Close); close.Padding = new Thickness(6); close.Width = 26; close.Height = 26; DockPanel.SetDock(close, Dock.Right); head.Children.Add(close);
+            var close = Ui.GhostIcon("Close", "Close", Close); close.Padding = new Thickness(6); close.Width = 26; close.Height = 26; DockPanel.SetDock(close, Dock.Right); head.Children.Add(close);
             var ext = System.IO.Path.GetExtension(file).TrimStart('.').ToUpperInvariant();
             var title = Icons.WithText("video", "Recorded   " + (ms / 1000) / 60 + ":" + ((ms / 1000) % 60).ToString("00") + "  ·  " + ext + "  ·  " + Size(bytes), 13, Accent.Brush);
             ((TextBlock)((StackPanel)title).Children[1]).FontWeight = FontWeights.SemiBold; ((TextBlock)((StackPanel)title).Children[1]).Foreground = Ui.Res("Text");
@@ -109,10 +109,7 @@ namespace HallowCapture
             var row = new Grid(); for (int i = 0; i < 4; i++) row.ColumnDefinitions.Add(new ColumnDefinition());
             Action<int, string, string, Action> add = (col, label, tip, a) =>
             {
-                var b = new Button { Style = Ui.St("Btn"), ToolTip = tip, Padding = new Thickness(0, 6, 0, 5), Margin = new Thickness(2, 0, 2, 0) };
-                var st = new StackPanel(); var ic = Icons.Make(Icons.ForLabel(label), 14, Ui.Res("Text")); ic.HorizontalAlignment = HorizontalAlignment.Center; st.Children.Add(ic);
-                st.Children.Add(new TextBlock { Text = label, FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0) });
-                b.Content = st; b.Click += (s, e) => { if (a != null) a(); }; Grid.SetColumn(b, col); row.Children.Add(b);
+                var b = CaptureCard.ActionBtn(label, tip); b.Click += (s, e) => { if (a != null) a(); }; Grid.SetColumn(b, col); row.Children.Add(b);
             };
             add(0, "Play", "Open it in your video player", () => { if (OnPlay != null) OnPlay(); });
             add(1, "Show in folder", "Show the file in File Explorer", () => { if (OnFolder != null) OnFolder(); });
@@ -120,7 +117,7 @@ namespace HallowCapture
             add(3, "Delete", "Move the file to the Recycle Bin", () => { if (OnDelete != null) OnDelete(); });
             sp.Children.Add(row);
             sp.Children.Add(CaptureCard.ExtraRow(CaptureCard.Btn2("Copy for Discord", "Under your Discord upload limit (re-encoded with Windows' Media Foundation if it's bigger) - on the clipboard as a file", () => { if (OnDiscord != null) OnDiscord(); }), null));
-            Content = new Border { Background = Ui.Res("Panel"), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 10, 12, 12), Child = sp, Margin = new Thickness(8) };
+            Content = CaptureCard.Frame(sp);
             hide.Tick += (s, e) => { if (!IsMouseOver) { hide.Stop(); Close(); } };
             MouseEnter += (s, e) => hide.Stop(); MouseLeave += (s, e) => { hide.Stop(); hide.Start(); };
         }

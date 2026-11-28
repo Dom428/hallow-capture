@@ -29,7 +29,7 @@ namespace HallowCapture
         readonly TextBox search = new TextBox();
         readonly ListBox list = new ListBox();
         readonly TextBlock empty = new TextBlock();
-        Button pauseBtn; TextBlock pausedNote;
+        Button pauseBtn; TextBlock pausedNote; FrameworkElement lastStar;
         readonly Dictionary<string, BitmapSource> thumbs = new Dictionary<string, BitmapSource>();
         bool closing;
 
@@ -46,11 +46,15 @@ namespace HallowCapture
         FrameworkElement Build()
         {
             var root = new DockPanel();
+            // 1.3: a quiet header (small capitals, ghost buttons) over the search box, like Hallow Hub's quick launcher
+            var top = new DockPanel { Margin = new Thickness(4, 0, 0, 8) };
+            pauseBtn = Ui.GhostIcon("Pause history", "Pause history (nothing new is kept until you resume)", () => { if (SetPaused != null && Paused != null) { SetPaused(!Paused()); MarkPaused(); } });
+            pauseBtn.Margin = new Thickness(2, 0, 0, 0); DockPanel.SetDock(pauseBtn, Dock.Right);
+            var clear = Ui.GhostIcon("Clear all...", "Clear the history (pinned items stay)", () => { if (AskClear != null && AskClear()) Fill(); }); clear.Margin = new Thickness(2, 0, 0, 0); DockPanel.SetDock(clear, Dock.Right);
+            top.Children.Add(pauseBtn); top.Children.Add(clear);
+            top.Children.Add(new TextBlock { Text = "CLIPBOARD HISTORY", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center });
+            DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
-            pauseBtn = Ui.IconBtn("Pause history", "Pause history (nothing new is kept until you resume)", () => { if (SetPaused != null && Paused != null) { SetPaused(!Paused()); MarkPaused(); } });
-            pauseBtn.Margin = new Thickness(4, 0, 0, 0); DockPanel.SetDock(pauseBtn, Dock.Right);
-            var clear = Ui.IconBtn("Clear all...", "Clear the history (pinned items stay)", () => { if (AskClear != null && AskClear()) Fill(); }); clear.Margin = new Thickness(4, 0, 0, 0); DockPanel.SetDock(clear, Dock.Right);
-            head.Children.Add(pauseBtn); head.Children.Add(clear);
             var sg = new Grid();
             search.Style = Ui.St("Search"); sg.Children.Add(search);
             var ph = new TextBlock { Text = "Search your clipboard history", Foreground = Ui.Res("Muted"), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(36, 0, 0, 0) };
@@ -61,7 +65,7 @@ namespace HallowCapture
             DockPanel.SetDock(head, Dock.Top); root.Children.Add(head);
             pausedNote = new TextBlock { Text = "History is paused - new copies aren't kept.", Foreground = Pal.B("#FFB060"), FontSize = 11.5, Margin = new Thickness(2, 0, 0, 8), Visibility = Visibility.Collapsed };
             DockPanel.SetDock(pausedNote, Dock.Top); root.Children.Add(pausedNote);
-            var foot = new TextBlock { Foreground = Ui.Res("Muted"), FontSize = 11, Margin = new Thickness(2, 10, 0, 0), TextWrapping = TextWrapping.Wrap,
+            var foot = new TextBlock { Foreground = Ui.Res("Muted"), FontSize = 11, Margin = new Thickness(4, 10, 4, 0), TextWrapping = TextWrapping.Wrap,
                 Text = "Enter paste  ·  Shift+Enter plain text  ·  Ctrl+Enter picture as a file  ·  Ctrl+1-9 quick paste  ·  Ctrl+P pin  ·  Del delete  ·  Esc close" };
             DockPanel.SetDock(foot, Dock.Bottom); root.Children.Add(foot);
             list.Background = Brushes.Transparent; list.BorderThickness = new Thickness(0); list.Padding = new Thickness(0);
@@ -71,24 +75,32 @@ namespace HallowCapture
             empty.Foreground = Ui.Res("Muted"); empty.TextWrapping = TextWrapping.Wrap; empty.Margin = new Thickness(6, 20, 6, 0); empty.TextAlignment = TextAlignment.Center;
             var g = new Grid(); g.Children.Add(list); g.Children.Add(empty);
             root.Children.Add(g);
-            return new Border { Background = Ui.Res("Bg"), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(14), Child = root, Margin = new Thickness(6) };
+            // 1.3: a soft panel with a hairline - no accent frame
+            return new Border { Background = Ui.Res("Bg"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10, 12, 12), Child = root, Margin = new Thickness(6) };
         }
+        // 1.3: rows without lines - a hover fill, and the picked row one step lighter with a short accent bar
         static Style ItemStyle()
         {
             var st = new Style(typeof(ListBoxItem));
             st.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
-            st.Setters.Add(new Setter(Control.MarginProperty, new Thickness(0, 0, 0, 6)));
+            st.Setters.Add(new Setter(Control.ForegroundProperty, Ui.Res("Text")));   // 1.3: the row text followed the system colour (black) in dark mode
+            st.Setters.Add(new Setter(Control.MarginProperty, new Thickness(0, 0, 0, 2)));
             st.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, null));
             var t = new ControlTemplate(typeof(ListBoxItem));
+            var g = new FrameworkElementFactory(typeof(Grid));
             var b = new FrameworkElementFactory(typeof(Border)); b.Name = "bd";
-            b.SetValue(Border.CornerRadiusProperty, new CornerRadius(9)); b.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-            b.SetValue(Border.BackgroundProperty, Ui.Res("Panel")); b.SetValue(Border.BorderBrushProperty, Ui.Res("Line")); b.SetValue(Border.PaddingProperty, new Thickness(10, 8, 10, 8));
+            b.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+            b.SetValue(Border.BackgroundProperty, Brushes.Transparent); b.SetValue(Border.PaddingProperty, new Thickness(10, 8, 10, 8));
             b.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
-            t.VisualTree = b;
+            var bar = new FrameworkElementFactory(typeof(Border)); bar.Name = "bar";
+            bar.SetValue(FrameworkElement.WidthProperty, 3.0); bar.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left); bar.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 9, 0, 9));
+            bar.SetValue(Border.CornerRadiusProperty, new CornerRadius(1.5)); bar.SetValue(Border.BackgroundProperty, Accent.Brush); bar.SetValue(UIElement.VisibilityProperty, Visibility.Hidden);
+            g.AppendChild(b); g.AppendChild(bar);
+            t.VisualTree = g;
             var sel = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
-            sel.Setters.Add(new Setter(Border.BorderBrushProperty, Accent.Brush, "bd")); sel.Setters.Add(new Setter(Border.BackgroundProperty, Pal.B("#2E2639"), "bd"));
+            sel.Setters.Add(new Setter(Border.BackgroundProperty, Pal.B("#2E2639"), "bd")); sel.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible, "bar"));
             var hov = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            hov.Setters.Add(new Setter(Border.BackgroundProperty, Pal.B("#2A2333"), "bd"));
+            hov.Setters.Add(new Setter(Border.BackgroundProperty, Pal.B("#211B2A"), "bd"));
             t.Triggers.Add(hov); t.Triggers.Add(sel);
             st.Setters.Add(new Setter(Control.TemplateProperty, t));
             return st;
@@ -102,7 +114,17 @@ namespace HallowCapture
             MarkPaused();
             var keep = Selected; var groups = Groups == null ? new List<ClipGroup>() : Groups(search.Text);
             list.Items.Clear();
-            for (int i = 0; i < groups.Count; i++) { var li = new ListBoxItem { Tag = groups[i], Content = Row(groups[i], i) }; li.ContextMenu = Menu(groups[i]); list.Items.Add(li); }
+            for (int i = 0; i < groups.Count; i++)
+            {
+                var li = new ListBoxItem { Tag = groups[i], Content = Row(groups[i], i) }; li.ContextMenu = Menu(groups[i]); list.Items.Add(li);
+                // 1.3: the pin star of an unpinned row only shows on the row under the mouse or the picked one
+                if (!groups[i].Pinned && lastStar != null)
+                {
+                    var st = lastStar; st.Opacity = 0;
+                    li.MouseEnter += (s, e) => st.Opacity = 1; li.MouseLeave += (s, e) => st.Opacity = li.IsSelected ? 1 : 0;
+                    li.Selected += (s, e) => st.Opacity = 1; li.Unselected += (s, e) => st.Opacity = li.IsMouseOver ? 1 : 0;
+                }
+            }
             empty.Text = groups.Count > 0 ? "" : string.IsNullOrWhiteSpace(search.Text) ? "Nothing here yet. Copy something and it shows up here - text, pictures and files.\n\nPassword managers' copies and anything an app marks private are never kept." : "Nothing matches “" + search.Text.Trim() + "”.";
             empty.Visibility = groups.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
             int idx = keep == null ? -1 : groups.FindIndex(g => g.All.Any(i => i.Id == keep.Id));
@@ -141,7 +163,7 @@ namespace HallowCapture
             }
             var when = new TextBlock { Text = When(it.Time), Foreground = Ui.Res("Muted"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, ToolTip = it.Time.ToLocalTime().ToString("dddd d MMMM yyyy, HH:mm") };
             side.Children.Add(when);
-            var star = Icons.Make("star", 12, grp.Pinned ? Accent.Brush : Ui.Res("Line")); star.Margin = new Thickness(8, 0, 0, 0); star.Cursor = Cursors.Hand; star.VerticalAlignment = VerticalAlignment.Center;
+            var star = Icons.Make("star", 12, grp.Pinned ? Accent.Brush : Ui.Res("Muted")); lastStar = star; star.Margin = new Thickness(8, 0, 0, 0); star.Cursor = Cursors.Hand; star.VerticalAlignment = VerticalAlignment.Center;
             star.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (TogglePin != null) { TogglePin(it); Fill(); } };
             ((FrameworkElement)star).ToolTip = grp.Pinned ? "Pinned - kept until you unpin it (Ctrl+P)" : "Pin (Ctrl+P)";
             side.Children.Add(star);

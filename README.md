@@ -3,6 +3,23 @@
 A better screenshot tool and a private clipboard history for Windows 11 - part of the Hallow family. One small exe
 (.NET Framework 4.8, built with the C# compiler that ships with Windows), runs in the tray or in Hallow Hub's one Hallow icon.
 
+## What's new in 1.3
+
+- **A cleaner, calmer look matching Hallow Hub 2.28.** The main window has semibold text tabs on top - **Capture**, **Screenshots**,
+  **Hotkeys**, **Clipboard** - with the accent underline, and **Library**, a **...** More menu (clipboard history, captures folder,
+  updates, crash reports, quit) and **Settings** (look, Hallow family, about) on the right. The Capture page shows every capture as
+  a tile with its hotkey (Region is the one filled accent tile); a slim status bar shows today's captures, keys taken by other apps
+  and the history count. Every setting is still there, one page each instead of one long scroll.
+- Cards without lines (a slightly lighter surface, 10 px corners), small grey section capitals, quiet ghost buttons for secondary
+  actions, slim scroll bars everywhere, and no glowing accent frames: the capture and recording cards, the clipboard history popup
+  (rows without boxes, a hover fill, the picked row marked with a short accent bar, the pin star shows on hover), the library
+  (quiet Pictures / Recordings pills, Open as the one filled button), the editor (ghost tools - the picked tool gets the accent
+  icon), the capture overlay's hint and loupe, the recording bar and the notices.
+- Narrow windows: the main window folds Library to an icon and tightens the tabs; the library and editor show only icons for their
+  quiet buttons, so nothing overlaps at the minimum width.
+- Fixed: the clipboard history rows' text followed the system colour (black) in dark mode.
+- Same features, keyboard shortcuts, settings, pipe and status.json as 1.2.1. Light and dark both use the theme colours.
+
 ## What's new in 1.2
 
 - **Capture library** - a window (tray menu, the main window's **Library** button, `open library` on the pipe) with every capture

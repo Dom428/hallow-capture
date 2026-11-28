@@ -35,7 +35,7 @@ namespace HallowCapture
         {
             var sp = new StackPanel { Width = 336 };
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-            var close = Ui.IconBtn("Close", "Close", Close); close.Padding = new Thickness(6); close.Width = 26; close.Height = 26; DockPanel.SetDock(close, Dock.Right); head.Children.Add(close);
+            var close = Ui.GhostIcon("Close", "Close", Close); close.Padding = new Thickness(6); close.Width = 26; close.Height = 26; DockPanel.SetDock(close, Dock.Right); head.Children.Add(close);
             var isLong = Picture != null && Picture.PixelHeight > Picture.PixelWidth * 2.2;
             var title = Icons.WithText(isLong ? "arrows-up-down" : "camera", (isLong ? "Scrolling capture   " : "Captured   ") + (Picture == null ? "" : Picture.PixelWidth + " × " + Picture.PixelHeight), 13, Accent.Brush);
             ((TextBlock)((StackPanel)title).Children[1]).FontWeight = FontWeights.SemiBold; ((TextBlock)((StackPanel)title).Children[1]).Foreground = Ui.Res("Text");
@@ -67,23 +67,33 @@ namespace HallowCapture
             // 1.2: Copy for Discord, and Edit in Hallow Paint when it's installed
             sp.Children.Add(ExtraRow(Btn2("Copy for Discord", "A JPG under 10 MB on the clipboard as a file - paste it into the chat", () => Fire(OnDiscord)),
                 Paint ? Btn2("Edit in Hallow Paint", "Open the capture in Hallow Paint", () => Fire(OnPaint)) : null));
-            return new Border { Background = Ui.Res("Panel"), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 10, 12, 12), Child = sp, Margin = new Thickness(8) };
+            return Frame(sp);
         }
         static FrameworkElement Btn(string label, string tip, Action a)
         {
-            var b = new Button { Style = Ui.St("Btn"), ToolTip = tip, Padding = new Thickness(0, 6, 0, 5), Margin = new Thickness(2, 0, 2, 0) };
-            var st = new StackPanel();
-            var ic = Icons.Make(Icons.ForLabel(label), 14, Ui.Res("Text")); ic.HorizontalAlignment = HorizontalAlignment.Center; st.Children.Add(ic);
-            st.Children.Add(new TextBlock { Text = label, FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0) });
-            b.Content = st; b.Click += (s, e) => a();
+            var b = ActionBtn(label, tip); b.Click += (s, e) => a();
             return b;
         }
+        // 1.3: a quiet action - icon over a small label, no fill or line until the mouse is on it (the card and the recording card)
+        public static Button ActionBtn(string label, string tip)
+        {
+            var b = new Button { Style = Ui.St("Ghost"), ToolTip = tip, Padding = new Thickness(0, 7, 0, 6), Margin = new Thickness(1, 0, 1, 0) };
+            var st = new StackPanel();
+            var ic = Icons.Make(Icons.ForLabel(label), 15, null); ic.HorizontalAlignment = HorizontalAlignment.Center; st.Children.Add(ic);
+            ((System.Windows.Shapes.Shape)ic).SetBinding(System.Windows.Shapes.Shape.FillProperty, new System.Windows.Data.Binding("Foreground") { Source = b });
+            st.Children.Add(new TextBlock { Text = label, FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });
+            b.Content = st;
+            return b;
+        }
+        // 1.3: the floating card - a soft panel with a hairline (no accent frame), 10 px corners
+        public static Border Frame(UIElement child) { return new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10, 12, 12), Child = child, Margin = new Thickness(8) }; }
         void Fire(Action a) { if (a != null) a(); }
         // a wide button with its icon beside the label (the second row: Copy for Discord / Edit in Hallow Paint)
         public static Button Btn2(string label, string tip, Action a)
         {
-            var b = new Button { Style = Ui.St("Btn"), ToolTip = tip, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(2, 6, 2, 0), HorizontalContentAlignment = HorizontalAlignment.Center };
-            var st = Icons.WithText(Icons.ForLabel(label), label, 13, Ui.Res("Text")); ((TextBlock)((StackPanel)st).Children[1]).FontSize = 11.5;
+            var b = new Button { Style = Ui.St("Ghost"), Background = Ui.Res("PanelHi"), ToolTip = tip, Padding = new Thickness(8, 7, 8, 7), Margin = new Thickness(1, 8, 1, 0), HorizontalContentAlignment = HorizontalAlignment.Center };
+            var st = Icons.WithText(Icons.ForLabel(label), label, 13, null); ((TextBlock)((StackPanel)st).Children[1]).FontSize = 11.5;
+            ((System.Windows.Shapes.Shape)((StackPanel)st).Children[0]).SetBinding(System.Windows.Shapes.Shape.FillProperty, new System.Windows.Data.Binding("Foreground") { Source = b });
             b.Content = st; b.Click += (s, e) => a();
             return b;
         }
@@ -123,7 +133,7 @@ namespace HallowCapture
             var g = new Grid(); g.Children.Add(img);
             var tag = new Border { Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x16, 0x12, 0x1C)), CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 3), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
             var tagText = new TextBlock { Foreground = Brushes.White, FontSize = 11 }; tag.Child = tagText; g.Children.Add(tag);
-            Content = new Border { BorderBrush = new SolidColorBrush(Accent.Color), BorderThickness = new Thickness(1.5), Child = g, Background = Brushes.Black };
+            Content = new Border { BorderBrush = new SolidColorBrush(Color.FromArgb(0x90, 0x80, 0x78, 0x90)), BorderThickness = new Thickness(1), Child = g, Background = Brushes.Black };   // 1.3: a neutral hairline, no accent frame
             double fit = Math.Min(1, Math.Min(SystemParameters.WorkArea.Width * 0.7 / pic.PixelWidth, SystemParameters.WorkArea.Height * 0.7 / pic.PixelHeight));
             SetZoom(fit);
             MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) Close(); else try { DragMove(); } catch { } };

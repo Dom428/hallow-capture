@@ -25,7 +25,17 @@ namespace HallowCapture
                 var desk = new SyntheticScreen(1280, 720);
                 var pic = desk.Grab(new PxRect(60, 70, 520, 340));
 
-                var mw = new MainWindow(c); mw.Refresh(); Snap.Save(mw, Path.Combine(dir, "main-" + look + ".png"), 780, 0); mw.CloseForReal();
+                // 1.3: every page of the main window (a made-up folder - never this PC's real path), and the narrowest window
+                c.S.SaveRoot = @"C:\Users\you\Hallow Captures";
+                var mw = new MainWindow(c); mw.Refresh();
+                foreach (var p in MainWindow.Pages)
+                {
+                    mw.Page = p; mw.FitTo(860);
+                    Snap.Save(mw, Path.Combine(dir, "main" + (p == "capture" ? "" : "-" + p) + "-" + look + ".png"), 860, 0);
+                }
+                mw.Page = "capture"; mw.FitTo(640); Snap.Save(mw, Path.Combine(dir, "main-narrow-" + look + ".png"), 640, 0);
+                mw.Page = "screenshots"; mw.FitTo(640); Snap.Save(mw, Path.Combine(dir, "main-narrow-screenshots-" + look + ".png"), 640, 0);
+                mw.CloseForReal();
 
                 var card = new CaptureCard(pic, @"C:\Users\you\Hallow Captures\2026-11\Capture 2026-11-27 14-03-05.png", "Copied and saved to 2026-11\\Capture 2026-11-27 14-03-05.png");
                 Snap.Save(card, Path.Combine(dir, "card-" + look + ".png"), 384, 0); card.Close();
@@ -58,7 +68,10 @@ namespace HallowCapture
                 lw.Query = "season 4"; lw.SetMessage("Ready for Discord - paste it into the chat (Ctrl+V). Re-encoded to 9.1 MB MP4, 1280 x 720.");
                 Snap.Save(lw, Path.Combine(dir, "library-search-" + look + ".png"), 1060, 720);
                 lw.Query = ""; lw.Kind = "recordings";
-                Snap.Save(lw, Path.Combine(dir, "library-recordings-" + look + ".png"), 1060, 720); lw.Close();
+                Snap.Save(lw, Path.Combine(dir, "library-recordings-" + look + ".png"), 1060, 720);
+                lw.Kind = "all"; lw.FitTo(720); Snap.Save(lw, Path.Combine(dir, "library-narrow-" + look + ".png"), 720, 520); lw.Close();   // 1.3: the narrowest library
+                var ne = new EditorWindow(desk.Grab(new PxRect(40, 50, 900, 560)), null); Demo(ne, "arrow"); ne.FitTo(880);
+                Snap.Save(ne, Path.Combine(dir, "editor-narrow-" + look + ".png"), 880, 560); ne.Close();   // 1.3: the narrowest editor
                 HallowPaint.ExeOverride = null; HallowPaint.Exists = File.Exists;
 
                 foreach (var mode in new[] { OverlayMode.Region, OverlayMode.Window, OverlayMode.Color, OverlayMode.Scroll, OverlayMode.Record })

@@ -4,7 +4,7 @@
 #   .\tools\gen-icons.ps1                      looks in the sibling repos next to this one (..\HallowClips, ..\HallowMixer, ...)
 #   .\tools\gen-icons.ps1 -From <Icons.g.cs>   use these files instead
 param([string[]]$From)
-$fa = 'camera crop-simple window-maximize display desktop stopwatch font droplet clipboard copy floppy-disk pen thumbtack trash-can xmark eye-slash table-cells rotate-left arrow-rotate-right gear folder-open magnifying-glass magnifying-glass-plus magnifying-glass-minus star file-lines image file pause play check keyboard shield-halved circle-info arrows-rotate spinner download arrow-up-right-from-square clock triangle-exclamation broom eye power-off video circle-stop film arrows-up-down user-secret file-export clone discord calendar-days pen-to-square' -split ' '
+$fa = 'camera crop-simple window-maximize display desktop stopwatch font droplet clipboard copy floppy-disk pen thumbtack trash-can xmark eye-slash table-cells rotate-left arrow-rotate-right gear folder-open magnifying-glass magnifying-glass-plus magnifying-glass-minus star file-lines image file pause play check keyboard shield-halved circle-info arrows-rotate spinner download arrow-up-right-from-square clock triangle-exclamation broom eye power-off video circle-stop film arrows-up-down user-secret file-export clone discord calendar-days pen-to-square ellipsis' -split ' '
 # hand-drawn (512 x 512 box, even-odd fill)
 $own = [ordered]@{
     'tool-arrow'       = 'M448 64L448 272L374 198L131 441L71 381L314 138L240 64Z'

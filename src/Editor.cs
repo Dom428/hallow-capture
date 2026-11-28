@@ -217,7 +217,7 @@ namespace HallowCapture
                 sv.SizeChanged += (s, e) => view.Width = Math.Max(50, Math.Min(Doc.Cur.W, sv.ViewportWidth > 0 ? sv.ViewportWidth : sv.ActualWidth - 20));
                 stageChild = sv; Tall = true;
             }
-            var stage = new Border { Background = Pal.B("#1A1522"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Margin = new Thickness(14, 4, 14, 0), Padding = new Thickness(12), Child = stageChild };
+            var stage = new Border { Background = Pal.B("#1A1522"), CornerRadius = new CornerRadius(10), Margin = new Thickness(16, 4, 16, 0), Padding = new Thickness(12), Child = stageChild };   // 1.3: a quiet well, no line
             root.Children.Add(stage);
             Content = root;
             surface.MouseLeftButtonDown += Down; surface.MouseMove += Move; surface.MouseLeftButtonUp += Up;
@@ -228,11 +228,11 @@ namespace HallowCapture
 
         FrameworkElement Toolbar()
         {
-            var bar = new DockPanel { Margin = new Thickness(14, 12, 14, 8), LastChildFill = false };
+            var bar = new DockPanel { Margin = new Thickness(16, 10, 16, 8), LastChildFill = false };
             var left = new StackPanel { Orientation = Orientation.Horizontal };
             foreach (var t in Tools)
             {
-                var tb = new ToggleButton { Content = ToolLabel(t), Tag = "icon", Style = Ui.St("Chip"), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 4, 0), ToolTip = ToolTipFor(t) };
+                var tb = new ToggleButton { Content = ToolLabel(t), Tag = "icon", Style = Ui.St("Tool"), Padding = new Thickness(10, 9, 10, 9), Margin = new Thickness(0, 0, 2, 0), ToolTip = ToolTipFor(t) };
                 var name = t; tb.Click += (s, e) => SetTool(name); toolBtns[t] = tb; left.Children.Add(tb);
                 if (t == "crop") left.Children.Add(Gap());
             }
@@ -243,21 +243,29 @@ namespace HallowCapture
                 sw.MouseLeftButtonUp += (s, e) => { color = cc; MarkSwatch(); }; swatches.Add(sw); left.Children.Add(sw);
             }
             left.Children.Add(Gap());
-            undoBtn = Ui.IconBtn("Undo", "Undo (Ctrl+Z)", () => Doc.Undo()); undoBtn.Margin = new Thickness(0, 0, 4, 0); left.Children.Add(undoBtn);
-            redoBtn = Ui.IconBtn("Redo", "Redo (Ctrl+Y)", () => Doc.Redo()); left.Children.Add(redoBtn);
+            undoBtn = Ui.GhostIcon("Undo", "Undo (Ctrl+Z)", () => Doc.Undo()); undoBtn.Margin = new Thickness(0, 0, 2, 0); left.Children.Add(undoBtn);
+            redoBtn = Ui.GhostIcon("Redo", "Redo (Ctrl+Y)", () => Doc.Redo()); left.Children.Add(redoBtn);
             DockPanel.SetDock(left, Dock.Left); bar.Children.Add(left);
             var right = new StackPanel { Orientation = Orientation.Horizontal };
-            var hide = Ui.Btn("Hide e-mails / numbers", "Finds e-mail addresses, phone numbers and long numbers with Windows' OCR (on this PC) and shows them before pixelating", StartRedact);
-            hide.Margin = new Thickness(0, 0, 8, 0); right.Children.Add(hide);
-            var pin =Ui.IconBtn("Pin", "Pin on top of everything", () => { if (PinOut != null) PinOut(Doc.Render()); }); pin.Margin = new Thickness(0, 0, 4, 0); right.Children.Add(pin);
-            var copy = Ui.Btn("Copy", "Copy the edited picture (Ctrl+C)", DoCopy); copy.Margin = new Thickness(0, 0, 4, 0); right.Children.Add(copy);
-            var saveAs = Ui.IconBtn("Save as...", "Save a copy somewhere else", () => DoSave(true)); saveAs.Margin = new Thickness(0, 0, 4, 0); right.Children.Add(saveAs);
+            hide = Ui.Ghost("Hide e-mails / numbers", "Finds e-mail addresses, phone numbers and long numbers with Windows' OCR (on this PC) and shows them before pixelating", StartRedact);
+            hide.Margin = new Thickness(0, 0, 2, 0); right.Children.Add(hide);
+            var pin = Ui.GhostIcon("Pin", "Pin on top of everything", () => { if (PinOut != null) PinOut(Doc.Render()); }); pin.Margin = new Thickness(0, 0, 2, 0); right.Children.Add(pin);
+            copy = Ui.Ghost("Copy", "Copy the edited picture (Ctrl+C)", DoCopy); copy.Margin = new Thickness(0, 0, 2, 0); right.Children.Add(copy);
+            var saveAs = Ui.GhostIcon("Save as...", "Save a copy somewhere else", () => DoSave(true)); saveAs.Margin = new Thickness(0, 0, 8, 0); right.Children.Add(saveAs);
             var save = new Button { Content = "Save", Style = Ui.St("Accent"), ToolTip = "Save (Ctrl+S) - replaces the capture file, so hidden parts are gone from it too" }; save.Click += (s, e) => DoSave(false); right.Children.Add(save);
             DockPanel.SetDock(right, Dock.Right); bar.Children.Add(right);
             MarkSwatch();
+            bar.SizeChanged += (s, e) => FitTo(e.NewSize.Width + 32);
             return bar;
         }
-        static FrameworkElement Gap() { return new Border { Width = 1, Height = 22, Background = Ui.Res("Line"), Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center }; }
+        // 1.3: a narrow editor - the two labelled buttons on the right show only their icons, so the bar never overlaps
+        Button hide, copy;
+        public void FitTo(double w)
+        {
+            if (hide == null) return; bool n = w < 1080;
+            foreach (var b in new[] { hide, copy }) { b.Tag = n ? "icon" : null; b.Padding = n ? new Thickness(8, 7, 8, 7) : new Thickness(10, 6, 10, 6); }
+        }
+        static FrameworkElement Gap() { return new Border { Width = 1, Height = 18, Background = Ui.Res("Line"), Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center }; }
         void MarkSwatch() { for (int i = 0; i < swatches.Count; i++) swatches[i].BorderBrush = Colours[i] == color ? Accent.Brush : Ui.Res("Line"); }
         public void SetTool(string t)
         {
@@ -288,11 +296,11 @@ namespace HallowCapture
         {
             var dp = new DockPanel();
             var apply = new Button { Content = "Apply", Style = Ui.St("Accent"), ToolTip = "Pixelate the marked parts (Enter) - permanent in the saved picture", Margin = new Thickness(8, 0, 0, 0) }; apply.Click += (s, e) => ApplyRedact();
-            var cancel = Ui.Btn("Cancel", "Leave the picture as it was (Esc)", EndRedact); cancel.Margin = new Thickness(8, 0, 0, 0);
+            var cancel = Ui.Ghost("Cancel", "Leave the picture as it was (Esc)", EndRedact); cancel.Margin = new Thickness(8, 0, 0, 0);
             DockPanel.SetDock(apply, Dock.Right); DockPanel.SetDock(cancel, Dock.Right); dp.Children.Add(apply); dp.Children.Add(cancel);
             var ic = Icons.Make("user-secret", 15, Accent.Brush); ic.Margin = new Thickness(0, 0, 10, 0); ic.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(ic, Dock.Left); dp.Children.Add(ic);
             redactText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap }; dp.Children.Add(redactText);
-            return new Border { Child = dp, Background = Ui.Res("Panel"), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 8, 10, 8), Margin = new Thickness(14, 0, 14, 8), Visibility = Visibility.Collapsed };
+            return new Border { Child = dp, Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 8, 10, 8), Margin = new Thickness(16, 0, 16, 8), Visibility = Visibility.Collapsed };   // 1.3: no accent frame
         }
         void StartRedact()
         {
