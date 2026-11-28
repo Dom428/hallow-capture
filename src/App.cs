@@ -22,8 +22,8 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Capture")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Screenshots and a private clipboard history")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 // built with csc (no project file): this tells .NET (and WPF) the app targets 4.8, so WPF's per-monitor DPI support is on -
 // together with the PerMonitorV2 manifest embedded by build.ps1 (/win32manifest) and HallowCapture.exe.config
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
@@ -32,7 +32,7 @@ namespace HallowCapture
 {
     public static class Program
     {
-        public const string Version = "1.1";
+        public const string Version = "1.2";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -88,7 +88,7 @@ namespace HallowCapture
         }
     }
 
-    public class Controller
+    public partial class Controller
     {
         public readonly CaptureSettings S;
         public readonly bool SnapMode;
@@ -122,6 +122,7 @@ namespace HallowCapture
             if (Paths.TestMode) Notice.Log = msg => { try { File.AppendAllText(Path.Combine(Paths.Dir, "notice.log"), DateTime.Now.ToString("HH:mm:ss") + " " + msg + Environment.NewLine); } catch { } };
             try { Store.Load(); } catch { }
             ClipHistory.CleanPasteFolder(Paths.PasteDir, DateTime.UtcNow);
+            Discord.Clean(Discord.OutDir, DateTime.UtcNow);
             History.Changed += () => WriteStatus(false);
             if (!Paths.TestMode)
             {
@@ -359,10 +360,10 @@ namespace HallowCapture
             c.OnCopy = () => { try { Clip.SetFiles(new List<string> { path }); c.Note("The file is on the clipboard - paste it into a chat or a folder."); } catch { } };
             c.OnDelete = () =>
             {
-                try { if (File.Exists(path)) Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin); }
-                catch (Exception e) { c.Note("Couldn't delete it: " + e.Message); return; }
+                var err = Recycle(path); if (err != null) { c.Note("Couldn't delete it: " + err); return; }
                 c.Close(); Flash("trash-can", "Moved to the Recycle Bin.", 2.5);
             };
+            c.OnDiscord = () => { c.Note("Making a copy for Discord..."); DiscordVideo(path, msg => c.Note(msg)); };
             c.ShowAt(SystemParameters.WorkArea);
         }
 
@@ -408,7 +409,7 @@ namespace HallowCapture
         void ShowCard(BitmapSource img, string file, string note)
         {
             if (card != null) { try { card.Close(); } catch { } }
-            var c = new CaptureCard(img, file, note); card = c;
+            var c = new CaptureCard(img, file, note, HallowPaint.Find() != null); card = c;
             c.Closed += (s, e) => { if (card == c) card = null; };
             c.OnCopy = () => { CopyImage(c.Picture); c.Note("Copied to the clipboard."); };
             c.OnSave = () =>
@@ -425,12 +426,17 @@ namespace HallowCapture
             c.OnEdit = () => { c.Close(); OpenEditor(c.Picture, c.File); };
             c.OnPin = () => { c.Close(); OpenPin(c.Picture); };
             c.OnOcr = () => { c.Note("Reading the text..."); RunOcr(c.Picture); };
+            c.OnDiscord = () => { c.Note("Making a JPG for Discord..."); DiscordImage(c.Picture, c.File, msg => c.Note(msg)); };
+            c.OnPaint = () =>
+            {
+                if (c.File == null) { var path = Naming.Unique(S.SaveFolderRoot, DateTime.Now, "png", File.Exists); var err = SaveImage(c.Picture, path); if (err != null) { c.Note(err); return; } c.File = path; LastFile = path; }
+                var e2 = HallowPaint.Launch(c.File); if (e2 != null) c.Note(e2); else c.Close();
+            };
             c.OnDelete = () =>
             {
                 if (c.File != null && File.Exists(c.File))
                 {
-                    try { Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(c.File, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin); }
-                    catch (Exception e) { c.Note("Couldn't delete it: " + e.Message); return; }
+                    var err = Recycle(c.File); if (err != null) { c.Note("Couldn't delete it: " + err); return; }
                 }
                 c.Close(); Flash("trash-can", c.File != null ? "Moved to the Recycle Bin." : "Thrown away.", 2.5);
             };
@@ -586,6 +592,7 @@ namespace HallowCapture
             add("Copy text from a region (OCR)", k["ocr"], () => StartCapture("ocr", 0));
             add("Pick a colour", k["color"], () => StartCapture("color", 0));
             trayMenu.Items.Add(new WF.ToolStripSeparator());
+            add("Capture library", null, OpenLibrary);
             add("Clipboard history", k["history"], () => OpenHistory(IntPtr.Zero));
             var pause = add("Pause clipboard history", null, () => SetPaused(!S.HistoryPaused)); pause.Checked = S.HistoryPaused;
             add("Open captures folder", null, OpenFolder);
@@ -634,6 +641,7 @@ namespace HallowCapture
             if (cmd == "open")
             {
                 if (arg == "history") return OnUi(() => OpenHistory(Native.GetForegroundWindow())) ? "ok" : "error busy";
+                if (arg == "library") return OnUi(() => OpenLibrary()) ? "ok" : "error busy";
                 return OnUi(() => OpenMain()) ? "ok" : "error busy";
             }
             if (cmd == "capture")
@@ -683,7 +691,7 @@ namespace HallowCapture
                 it("region", "Capture region", null), it("window", "Capture window", null), it("screen", "Capture screen", null), it("delayed", "Delayed capture (" + S.Delay + " s)", null),
                 it("scroll", "Scrolling capture", null), it("record", Recording ? "Stop recording" : "Record a region", null),
                 it("ocr", "Copy text (OCR)", null), it("color", "Pick a colour", null), new Dictionary<string, object> { { "id", "-" } },
-                hist, it("pause", "Pause clipboard history", S.HistoryPaused), it("folder", "Open captures folder", null), it("settings", "Settings", null) };
+                it("library", "Capture library", null), hist, it("pause", "Pause clipboard history", S.HistoryPaused), it("folder", "Open captures folder", null), it("settings", "Settings", null) };
         }
         public string Invoke(string id)
         {
@@ -692,6 +700,7 @@ namespace HallowCapture
                 case "region": case "window": case "screen": case "all": case "ocr": case "color": case "scroll": case "record": return StartCapture(id, 0);
                 case "delayed": return StartCapture("region", S.Delay);
                 case "history": OpenHistory(IntPtr.Zero); return null;
+                case "library": OpenLibrary(); return null;
                 case "pause": SetPaused(!S.HistoryPaused); return null;
                 case "folder": OpenFolder(); return null;
                 case "settings": OpenMain(); return null;
@@ -708,14 +717,14 @@ namespace HallowCapture
                 { "historyOn", S.HistoryOn }, { "paused", S.HistoryPaused }, { "hotkeys", Keys }, { "hotkeysTaken", new List<string>(TakenKeys) },
                 { "saveFolder", S.SaveFolderRoot }, { "format", S.Format }, { "autoCopy", S.AutoCopy }, { "autoSave", S.AutoSave },
                 { "maxItems", S.MaxItems }, { "maxDays", S.MaxDays }, { "trayHosted", hostedByHub }, { "look", Look.IsLight ? "light" : "dark" },
-                { "recording", Recording }, { "recordFormat", S.RecordFormat },
+                { "recording", Recording }, { "recordFormat", S.RecordFormat }, { "ocrSearch", S.OcrSearch }, { "discordLimitMb", S.DiscordLimitMb },
                 { "lastCrash", Crash.Last().HasValue ? Family.Time(Crash.Last().Value) : null } });
         }
         DispatcherTimer statusSoon;
         public void WriteStatus(bool force)
         {
             if (SnapMode) return;
-            var key = Store.Items.Count + "|" + S.HistoryPaused + "|" + S.HistoryOn + "|" + S.Today(DateTime.Now) + "|" + string.Join(",", Keys.Values) + "|" + string.Join(",", TakenKeys) + "|" + hostedByHub + "|" + S.SaveFolderRoot + "|" + S.Format + S.AutoCopy + S.AutoSave + S.MaxItems + S.MaxDays + Look.IsLight + exiting + Recording + S.RecordFormat;
+            var key = Store.Items.Count + "|" + S.HistoryPaused + "|" + S.HistoryOn + "|" + S.Today(DateTime.Now) + "|" + string.Join(",", Keys.Values) + "|" + string.Join(",", TakenKeys) + "|" + hostedByHub + "|" + S.SaveFolderRoot + "|" + S.Format + S.AutoCopy + S.AutoSave + S.MaxItems + S.MaxDays + Look.IsLight + exiting + Recording + S.RecordFormat + S.OcrSearch + S.DiscordLimitMb;
             if (!force && key == lastStatus) return; lastStatus = key;
             if (statusSoon == null) { statusSoon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) }; statusSoon.Tick += (s, e) => { statusSoon.Stop(); var json = StatusJson(); new Thread(() => Family.WriteStatus(json)) { IsBackground = true }.Start(); }; }
             statusSoon.Stop(); statusSoon.Start();
@@ -759,6 +768,7 @@ namespace HallowCapture
             if (hotkeys != null) hotkeys.Dispose();
             if (listener != null) listener.Dispose();
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
+            StopLibraryWork();
             foreach (Window w in Application.Current.Windows.Cast<Window>().ToList()) try { w.Close(); } catch { }
             Application.Current.Shutdown();
         }

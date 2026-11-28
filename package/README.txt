@@ -1,9 +1,19 @@
-HALLOW CAPTURE 1.1 - screenshots, short recordings and a private clipboard history for Windows 11
+HALLOW CAPTURE 1.2 - screenshots, short recordings and a private clipboard history for Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+NEW IN 1.2
+- Capture library (tray menu or the Library button): all your captures and recordings by month with thumbnails. Search by
+  name; Open, Copy, Copy for Discord, Edit in Hallow Paint, Show in folder, Delete (Recycle Bin).
+- Text search in the library (off until you turn it on): Windows' OCR reads the words in your pictures, on this PC only,
+  a few at a time while the library is open (paused during games). Stored encrypted for your Windows account; turning it
+  off deletes it. Then you can find a screenshot by the words in it.
+- Copy for Discord (card, recording card, library): a JPG under 10 MB for pictures; recordings are made to fit your limit
+  (10, 25 or 50 MB - Settings) with Windows' own video encoder if they're bigger. Then just paste into the chat.
+- Edit in Hallow Paint: shows on the card only when Hallow Paint is installed.
 
 NEW IN 1.1
 - Scrolling capture: pick a window (or the part that scrolls) - it scrolls down by itself and stitches one long picture.

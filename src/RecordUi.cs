@@ -79,7 +79,7 @@ namespace HallowCapture
     public class RecordingCard : Window
     {
         public readonly string File;
-        public Action OnPlay, OnFolder, OnCopy, OnDelete;
+        public Action OnPlay, OnFolder, OnCopy, OnDelete, OnDiscord;
         readonly DispatcherTimer hide = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
         TextBlock line;
         public RecordingCard(string file, BitmapSource firstFrame, long ms, long bytes, string note)
@@ -119,6 +119,7 @@ namespace HallowCapture
             add(2, "Copy file", "Put the file on the clipboard (paste it into a chat or a folder)", () => { if (OnCopy != null) OnCopy(); });
             add(3, "Delete", "Move the file to the Recycle Bin", () => { if (OnDelete != null) OnDelete(); });
             sp.Children.Add(row);
+            sp.Children.Add(CaptureCard.ExtraRow(CaptureCard.Btn2("Copy for Discord", "Under your Discord upload limit (re-encoded with Windows' Media Foundation if it's bigger) - on the clipboard as a file", () => { if (OnDiscord != null) OnDiscord(); }), null));
             Content = new Border { Background = Ui.Res("Panel"), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 10, 12, 12), Child = sp, Margin = new Thickness(8) };
             hide.Tick += (s, e) => { if (!IsMouseOver) { hide.Stop(); Close(); } };
             MouseEnter += (s, e) => hide.Stop(); MouseLeave += (s, e) => { hide.Stop(); hide.Start(); };

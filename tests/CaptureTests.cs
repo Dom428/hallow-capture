@@ -34,6 +34,7 @@ namespace HallowCapture.Tests
             {
                 Privacy(); Secrets(); Store(); History(); Editor(); HotkeyDefaults(); Names(); Bitmaps(); Overlay(); Theme(); WindowCapture(); OcrTest(); StatusNoLeak();
                 New11();   // tests\CaptureTests11.cs
+                New12();   // tests\CaptureTests12.cs
                 Pipe();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
@@ -378,6 +379,7 @@ namespace HallowCapture.Tests
                 Ok((Family.Send("Capture", "frobnicate", 3000) ?? "") == "error unknown command", "pipe: unknown command");
                 var note = Path.Combine(Dir, "notice.log"); Ok(!File.Exists(note) || !File.ReadAllText(note).Contains("PIPE-SECRET"), "notices never show clipboard text");
                 Pipe11();   // 1.1: scrolling capture and recording through the pipe (test mode: a made-up page / screen)
+                Pipe12();   // 1.2: the library through the pipe
                 Ok(Family.Send("Capture", "quit", 3000) == "ok", "pipe: quit");
                 Ok(p.WaitForExit(8000), "the test copy exits after quit");
                 // the region / window / scrolling test captures (made-up screen) go too
@@ -393,6 +395,7 @@ namespace HallowCapture.Tests
         static void Cleanup()
         {
             foreach (var f in made.Distinct()) try { if (File.Exists(f)) File.Delete(f); } catch { }
+            Cleanup12();
             foreach (var sub in new[] { "store1", "store2", "store3", "store4", "store5", "store6", "store7", "hist", "history" })
             {
                 var d = Path.Combine(Dir, sub); if (!Directory.Exists(d)) continue;

@@ -29,6 +29,7 @@ namespace HallowCapture
             { "Open Windows keyboard settings", "arrow-up-right-from-square" }, { "Open Hallow Guard", "shield-halved" }, { "Quit", "power-off" },
             { "Scrolling", "arrows-up-down" }, { "Record", "video" }, { "Stop", "circle-stop" }, { "Play", "film" }, { "Show in folder", "folder-open" },
             { "Hide e-mails / numbers", "user-secret" }, { "Paste as file", "file-export" }, { "Copy file", "copy" },
+            { "Library", "image" }, { "Copy for Discord", "discord" }, { "Edit in Hallow Paint", "pen-to-square" }, { "Open", "arrow-up-right-from-square" },
         };
         static readonly string[][] Prefixes = { new[] { "Update", "download" } };
         public static string ForLabel(string label)

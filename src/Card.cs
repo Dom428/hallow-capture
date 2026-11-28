@@ -14,13 +14,15 @@ namespace HallowCapture
     public class CaptureCard : Window
     {
         public BitmapSource Picture; public string File; public bool Long;
-        public Action OnCopy, OnSave, OnEdit, OnPin, OnOcr, OnDelete;
+        public Action OnCopy, OnSave, OnEdit, OnPin, OnOcr, OnDelete, OnDiscord, OnPaint;
+        public readonly bool Paint;   // 1.2: Hallow Paint is installed -> "Edit in Hallow Paint"
         readonly DispatcherTimer hide = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
         TextBlock line;
 
-        public CaptureCard(BitmapSource pic, string file, string note)
+        public CaptureCard(BitmapSource pic, string file, string note) : this(pic, file, note, false) { }
+        public CaptureCard(BitmapSource pic, string file, string note, bool paint)
         {
-            Picture = pic; File = file;
+            Picture = pic; File = file; Paint = paint;
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ShowActivated = false;
             ResizeMode = ResizeMode.NoResize; SizeToContent = SizeToContent.WidthAndHeight; FontFamily = new FontFamily("Segoe UI"); FontSize = 12; Title = "Hallow Capture";
             Foreground = Ui.Res("Text");
@@ -62,6 +64,9 @@ namespace HallowCapture
             row.Add(Btn("OCR", "Copy the text in it", () => Fire(OnOcr)));
             row.Add(Btn("Delete", File != null ? "Move the file to the Recycle Bin" : "Throw it away", () => Fire(OnDelete)));
             sp.Children.Add(row.Panel);
+            // 1.2: Copy for Discord, and Edit in Hallow Paint when it's installed
+            sp.Children.Add(ExtraRow(Btn2("Copy for Discord", "A JPG under 10 MB on the clipboard as a file - paste it into the chat", () => Fire(OnDiscord)),
+                Paint ? Btn2("Edit in Hallow Paint", "Open the capture in Hallow Paint", () => Fire(OnPaint)) : null));
             return new Border { Background = Ui.Res("Panel"), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 10, 12, 12), Child = sp, Margin = new Thickness(8) };
         }
         static FrameworkElement Btn(string label, string tip, Action a)
@@ -74,6 +79,21 @@ namespace HallowCapture
             return b;
         }
         void Fire(Action a) { if (a != null) a(); }
+        // a wide button with its icon beside the label (the second row: Copy for Discord / Edit in Hallow Paint)
+        public static Button Btn2(string label, string tip, Action a)
+        {
+            var b = new Button { Style = Ui.St("Btn"), ToolTip = tip, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(2, 6, 2, 0), HorizontalContentAlignment = HorizontalAlignment.Center };
+            var st = Icons.WithText(Icons.ForLabel(label), label, 13, Ui.Res("Text")); ((TextBlock)((StackPanel)st).Children[1]).FontSize = 11.5;
+            b.Content = st; b.Click += (s, e) => a();
+            return b;
+        }
+        public static Grid ExtraRow(FrameworkElement a, FrameworkElement b)
+        {
+            var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.Children.Add(a);
+            if (b != null) { g.ColumnDefinitions.Add(new ColumnDefinition()); Grid.SetColumn(b, 1); g.Children.Add(b); }
+            return g;
+        }
         public void Note(string text) { if (line != null) line.Text = text; hide.Stop(); hide.Start(); }
         public void ShowAt(Rect work)
         {

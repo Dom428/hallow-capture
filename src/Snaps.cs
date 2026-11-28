@@ -49,6 +49,18 @@ namespace HallowCapture
                 var rc = new RecordingCard(@"C:\Users\you\Hallow Captures\2026-11\Recording 2026-11-28 10-20-03.mp4", desk.Grab(new PxRect(300, 120, 640, 360)), 12400, 3480000, "Saved to 2026-11\\Recording 2026-11-28 10-20-03.mp4");
                 Snap.Save(rc, Path.Combine(dir, "record-card-" + look + ".png"), 384, 0); rc.Close();
 
+                // 1.2: the card with Edit in Hallow Paint (Paint made to look installed - nothing is started), and the library
+                HallowPaint.ExeOverride = @"C:\Users\you\AppData\Local\Programs\Hallow Paint\HallowPaint.exe"; HallowPaint.Exists = p => true;
+                var pc = new CaptureCard(pic, @"C:\Users\you\Hallow Captures\2026-11\Capture 2026-11-27 14-03-05.png", "Ready for Discord - paste it into the chat (Ctrl+V). JPG, 412 KB.", HallowPaint.Find() != null);
+                Snap.Save(pc, Path.Combine(dir, "card-paint-" + look + ".png"), 384, 0); pc.Close();
+                var lw = new LibraryWindow(SnapLibrary(desk));
+                Snap.Save(lw, Path.Combine(dir, "library-" + look + ".png"), 1060, 720);
+                lw.Query = "season 4"; lw.SetMessage("Ready for Discord - paste it into the chat (Ctrl+V). Re-encoded to 9.1 MB MP4, 1280 x 720.");
+                Snap.Save(lw, Path.Combine(dir, "library-search-" + look + ".png"), 1060, 720);
+                lw.Query = ""; lw.Kind = "recordings";
+                Snap.Save(lw, Path.Combine(dir, "library-recordings-" + look + ".png"), 1060, 720); lw.Close();
+                HallowPaint.ExeOverride = null; HallowPaint.Exists = File.Exists;
+
                 foreach (var mode in new[] { OverlayMode.Region, OverlayMode.Window, OverlayMode.Color, OverlayMode.Scroll, OverlayMode.Record })
                 {
                     var ov = new CaptureOverlay(desk, mode, null);
@@ -96,6 +108,41 @@ namespace HallowCapture
             SnapThumb = Img.Shrink(thumb, 320);   // the picture item's thumbnail comes from the synthetic desktop, not from disk
         }
         public static BitmapSource SnapThumb;
+
+        // a made-up library: two months of captures and recordings, thumbnails cut from the synthetic desktop, a little OCR text
+        static LibraryHost SnapLibrary(SyntheticScreen desk)
+        {
+            var items = new List<LibItem>(); var text = new Dictionary<string, string>(); var thumbs = new Dictionary<string, BitmapSource>();
+            var rnd = new Random(7);
+            Action<string, DateTime, string, long, string> add = (stem, t, ext, bytes, ocr) =>
+            {
+                var name = stem + " " + t.ToString("yyyy-MM-dd HH-mm-ss") + "." + ext;
+                var it = Library.Item(@"C:\Users\you\Hallow Captures\" + t.ToString("yyyy-MM") + "\\" + name, bytes, t); items.Add(it);
+                if (ocr != null) text[it.Key] = ocr;
+                int x = rnd.Next(0, 760), y = rnd.Next(0, 380), w = rnd.Next(300, 520), h = (int)(w * (rnd.Next(55, 80) / 100.0));
+                thumbs[it.Key] = Img.Shrink(desk.Grab(new PxRect(x, y, Math.Min(w, 1280 - x), Math.Min(h, 720 - y))), 320);
+            };
+            var d = new DateTime(2026, 11, 28, 10, 20, 3);
+            add("Recording", d, "mp4", 3480000, null);
+            add("Capture", d.AddMinutes(-8), "png", 812000, "Patch notes season 4 - new maps and loadouts");
+            add("Capture", d.AddHours(-3), "png", 455000, "Scoreboard  Season 4  Ranked");
+            add("Capture", d.AddDays(-1).AddHours(-2), "png", 1290000, "Order confirmation");
+            add("Recording", d.AddDays(-1).AddHours(-5), "gif", 7400000, null);
+            add("Capture", d.AddDays(-2), "jpg", 310000, null);
+            add("Capture", d.AddDays(-3), "png", 640000, "Meet at the usual server, 9 pm - season 4 start");
+            add("Capture", d.AddDays(-5), "png", 220000, null);
+            add("Capture", d.AddDays(-9), "png", 980000, null);
+            add("Capture", d.AddDays(-12), "png", 512000, "Thanks for the carry last night");
+            var o = new DateTime(2026, 10, 30, 21, 4, 11);
+            add("Capture", o, "png", 700000, "Season 3 final standings"); add("Recording", o.AddDays(-2), "mp4", 18300000, null); add("Capture", o.AddDays(-6), "png", 400000, null);
+            return new LibraryHost
+            {
+                Items = () => items, OcrText = it => { string s; return text.TryGetValue(it.Key, out s) ? s : null; },
+                OcrOn = () => true, OcrStatus = () => "On - 7 of 10 pictures read on this PC. Stored encrypted for your Windows account; turning it off deletes it.",
+                Thumb = (it, done) => { BitmapSource b; done(thumbs.TryGetValue(it.Key, out b) ? b : null); },
+                PaintAvailable = () => true,
+            };
+        }
 
         // a made-up app icon: a rounded square in a colour from the name, with its first letter
         static readonly Dictionary<string, ImageSource> fakeIcons = new Dictionary<string, ImageSource>();

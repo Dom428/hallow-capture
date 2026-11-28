@@ -172,7 +172,9 @@ namespace HallowCapture
     {
         readonly int w, h, fps; IMFSinkWriter writer; int stream; bool started, finished;
         public int FramesWritten { get; private set; }
-        public Mp4Writer(string path, int width, int height, int framesPerSecond)
+        public Mp4Writer(string path, int width, int height, int framesPerSecond) : this(path, width, height, framesPerSecond, 0) { }
+        // bitrate 0 = picked from the size (recordings); "Copy for Discord" asks for a bitrate that fits its size limit
+        public Mp4Writer(string path, int width, int height, int framesPerSecond, int bitrate)
         {
             w = width; h = height; fps = framesPerSecond;
             if ((w & 1) != 0 || (h & 1) != 0) throw new ArgumentException("MP4 needs an even width and height");
@@ -182,7 +184,7 @@ namespace HallowCapture
             try
             {
                 o.SetGUID(MF.MF_MT_MAJOR_TYPE, MF.MFMediaType_Video); o.SetGUID(MF.MF_MT_SUBTYPE, MF.MFVideoFormat_H264);
-                o.SetUINT32(MF.MF_MT_AVG_BITRATE, (int)Math.Min(16000000, Math.Max(1500000, (long)w * h * fps / 8)));
+                o.SetUINT32(MF.MF_MT_AVG_BITRATE, bitrate > 0 ? bitrate : (int)Math.Min(16000000, Math.Max(1500000, (long)w * h * fps / 8)));
                 o.SetUINT32(MF.MF_MT_INTERLACE_MODE, 2); o.SetUINT64(MF.MF_MT_FRAME_SIZE, Pack(w, h)); o.SetUINT64(MF.MF_MT_FRAME_RATE, Pack(fps, 1)); o.SetUINT64(MF.MF_MT_PIXEL_ASPECT_RATIO, Pack(1, 1));
                 MF.Check(writer.AddStream(o, out stream));
             }
@@ -361,7 +363,8 @@ namespace HallowCapture
         [PreserveSig] int SetCurrentMediaType(int stream, IntPtr reserved, IMFMediaType t);
         void SetCurrentPosition();
         [PreserveSig] int ReadSample(int stream, int flags, out int actual, out int streamFlags, out long timestamp, out IMFSample sample);
-        void Flush(); void GetServiceForStream(); void GetPresentationAttribute();
+        void Flush(); void GetServiceForStream();
+        [PreserveSig] int GetPresentationAttribute(int stream, [In, MarshalAs(UnmanagedType.LPStruct)] Guid key, IntPtr propVariant);
     }
 
     // ================================================================ grabbing a region fast (GDI, a DIB section kept for the whole recording)

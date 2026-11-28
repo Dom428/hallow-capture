@@ -3,6 +3,30 @@
 A better screenshot tool and a private clipboard history for Windows 11 - part of the Hallow family. One small exe
 (.NET Framework 4.8, built with the C# compiler that ships with Windows), runs in the tray or in Hallow Hub's one Hallow icon.
 
+## What's new in 1.2
+
+- **Capture library** - a window (tray menu, the main window's **Library** button, `open library` on the pipe) with every capture
+  and recording in your save folder (`<root>\yyyy-MM\`), month by month: thumbnails are decoded on a below-normal worker thread
+  (WIC scales them while decoding; a recording's first frame comes from Media Foundation's Source Reader) and handed to the window
+  when ready, so it never waits on the disk. Pictures / Recordings filters, search by file name, and for the picked item **Open,
+  Copy, Copy for Discord, Edit in Hallow Paint, Show in folder, Delete** (Recycle Bin; Del key too).
+- **Text search (opt-in, off by default)** - turn it on and the library reads the words in your pictures with Windows' OCR, on
+  this PC only, newest first, a few at a time on one lowest-priority thread **only while the library is open** (paused while a
+  full-screen game is in front; it stops when you close the library and picks up where it left off next time). The text is
+  stored **encrypted with DPAPI** for your Windows account (`%APPDATA%\HallowCapture\library\ocr.bin`, its own entropy, like the
+  history) and never leaves the PC; status.json only says whether it's on. Turning it off deletes the file. Search then finds
+  pictures by their words too (every word must match; case and accents ignored), from every month, with the matching words shown.
+- **Copy for Discord** - on the capture card, the recording card and in the library. Pictures become a **JPG under 10 MB**
+  (quality 92 -> 60 first, then smaller in 15 % steps). Recordings that already fit your limit are copied as they are; bigger ones
+  are **re-encoded with Media Foundation** (Source Reader -> Sink Writer, H.264) at a bitrate worked out from the limit and the
+  length, shrunk when there isn't enough bitrate for the size (never below 360 px high on the first try), and tried again smaller
+  if the encoder overshoots; GIF recordings over the limit become an MP4. Your limit is **10 MB** (free), **25 MB** or **50 MB**
+  (Nitro Basic) in Settings. The file goes on the clipboard as a file - paste it into the chat. Copies live in
+  `%TEMP%\Hallow Capture discord` and are deleted after a day (at the next start or the next copy).
+- **Edit in Hallow Paint** - on the capture card (and in the library for PNG / JPG) **only when Hallow Paint is installed**
+  (`%LOCALAPPDATA%\Programs\Hallow Paint\HallowPaint.exe`); it just starts Hallow Paint with the file. An unsaved capture is saved
+  first. When Hallow Paint isn't there the button simply doesn't show.
+
 ## What's new in 1.1
 
 - **Scrolling capture** - pick a window or the part of it that scrolls; Hallow Capture scrolls it down step by step and stitches one
@@ -131,19 +155,19 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
 
 | Command | Reply |
 |---|---|
-| `ping` | `ok {"app":"Capture","version":"1.1","look":"dark"}` |
+| `ping` | `ok {"app":"Capture","version":"1.2","look":"dark"}` |
 | `status` | `ok <status.json>` |
-| `open` / `open history` | `ok` (the window / the clipboard popup) |
+| `open` / `open history` / `open library` | `ok` (the window / the clipboard popup / the capture library) |
 | `capture region\|window\|screen\|all\|scroll\|record [delay <0-30>]` | `ok {"mode":"screen","saved":true,"name":"Capture ....png"}` for screen / all, `ok {"mode":"region","started":true}` when the overlay opens on the PC |
 | `record` / `record stop` / `record status` | `ok {"started":true}` (opens the region picker), `ok {"saved":true,"name":"Recording ....mp4"}` (waits for the file, name only), `ok {"recording":false}` |
 | `pause [on\|off]` | `ok {"paused":true}` |
-| `menu` / `invoke <id>` | Hallow Hub's one tray icon, same format as Mixer / Clips (`id`, `label`, `checked`, `enabled`, `"-"` separators). Ids: region, window, screen, delayed, scroll, record, ocr, color, history, pause, folder, settings |
+| `menu` / `invoke <id>` | Hallow Hub's one tray icon, same format as Mixer / Clips (`id`, `label`, `checked`, `enabled`, `"-"` separators). Ids: region, window, screen, delayed, scroll, record, ocr, color, library, history, pause, folder, settings |
 | `quit` | `ok`, then exits |
 
 - **status.json** in `%APPDATA%\HallowCapture`: `app, version, updated, running, capturesToday, historyCount, pinnedCount, historyOn,
   paused, hotkeys {action: key}, hotkeysTaken, saveFolder, format, autoCopy, autoSave, maxItems, maxDays, trayHosted, look, recording,
-  recordFormat, lastCrash`.
-  Counts and settings only - no clipboard content, no file path except the save folder.
+  recordFormat, ocrSearch, discordLimitMb, lastCrash`.
+  Counts and settings only - no clipboard content, no text read from pictures, no file path except the save folder.
 - **Hub's one Hallow icon** ("Use the Hallow icon", on): Capture asks Hub `tray-host` every 5 s and hides its own icon while Hub
   hosts; balloons go through Hub's `notify Capture\t<title>\t<text>`.
 - **theme.json** (`%APPDATA%\Hallow\theme.json`): light / dark / system and the Hallow accent, followed live (checked every 3 s).
@@ -166,10 +190,22 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
     repo `Dom428/hallow-capture`; start with Windows = `"<exe>" --tray` (Setup's Run key, Capture has no switch of its own).
   - `src\icons\capture.png` for the catalogue, and `Uninstall.cs` note: "Your clipboard history is deleted; your Hallow Captures
     folder stays."
+- **1.2 for Hub**: a "Capture library" item (`invoke library`) is in the `menu` reply; a Hub card could add it next to `open history`.
 - **Hallow Remote** - phone buttons for `capture screen` (replies with the saved file's name) and `capture region` (opens the overlay
   on the PC); `pause on|off` for the history; 1.1: `record stop` (replies with the recording's name) for a recording started on the PC. Remote should never ask for history content - there is no command that returns it.
 
 ## Honest limits
+
+- **Library (1.2)**: it lists only what's in `<save folder>\yyyy-MM\` (where Hallow Capture saves) - not older save folders you
+  moved away from, nor sub-folders. A month with many hundreds of captures builds all its tiles at once (thumbnails still come in
+  the background). Text search only finds what Windows' OCR can read, and reads big libraries slowly on purpose (only while the
+  library is open, one picture at a time); very long scrolling captures are read at OCR's maximum size, so tiny text in them can be
+  missed. It was tried with made-up captures and on this PC's OCR language only.
+- **Copy for Discord (1.2)**: the limits are Discord's current ones (10 MB free, 50 MB Nitro Basic, 25 MB for older plans) - if
+  Discord changes them, pick the closest. Very long, busy recordings may not fit 10 MB even at 180 px high; then it says so instead
+  of making something unwatchable. Re-encoding takes a few seconds to about a minute for 60 s of 1080p. Pictures with transparent
+  corners get a white background in the JPG.
+- **Edit in Hallow Paint (1.2)** only starts Hallow Paint with the file; saving back is up to Hallow Paint (it's a separate app).
 
 - Per-monitor DPI (1.1) is built and checked (manifest in the exe, WPF's switch on, the process per-monitor aware), but it was only
   tried on this PC's own monitor setup; the card and the "Copied" notice still appear on the main monitor.
@@ -193,7 +229,7 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
 - Clipboard history reads what apps put on the clipboard as text, RTF, HTML, files or pictures; other formats (e.g. Office's own
   shapes) are kept only as their text or picture form. Delayed-rendered data some apps provide is read once when copied.
 - Paste uses SendInput (Ctrl+V) into the window you were in; elevated (admin) windows don't accept input from a normal app.
-- Light / dark changes rebuild the main window at once; an editor or pin window already open keeps its look until reopened.
+- Light / dark changes rebuild the main window at once; an editor, pin or library window already open keeps its look until reopened.
 
 ## Build and test
 
@@ -213,7 +249,8 @@ Tests never touch the real clipboard (an in-memory clipboard stands in), never r
 never save a picture of the real screen (a made-up desktop and an off-screen test window), never record or scroll anything real
 (stitching runs on a made-up page with a sticky header, footer and moving scroll bar; the GIF / MP4 writers on generated frames,
 read back with WPF's GIF decoder and Media Foundation's Source Reader; test-mode recordings film the made-up screen), and delete
-every file they write.
+every file they write. 1.2: the library is tested on generated pictures and videos in the test folder, "Delete" goes to a fake bin
+(`<testdir>\recycled`) in test mode - never the real Recycle Bin - and Hallow Paint is never started (a made-up exe path stands in).
 Icons: `tools\gen-icons.ps1` copies Font Awesome Free path data from the sibling apps' `Icons.g.cs` (nothing downloaded) plus four
 hand-drawn tool shapes; `tools\make-icon.ps1` draws `src\hallow.ico`.
 

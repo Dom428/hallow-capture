@@ -2,7 +2,9 @@
 #   .\build.ps1          the app
 #   .\build.ps1 -Tests   also tests\CaptureTests.exe (privacy filters, encrypted history store, editor operations, hotkey defaults,
 #                        file naming, pipe / status contents, 1.1: stitching, GIF / MP4 writers, redact matcher, history grouping,
-#                        DPI manifest - with a fake clipboard and a made-up screen, never the real ones)
+#                        DPI manifest, 1.2: library scan / search, encrypted OCR index, lazy indexer, thumbnails off the UI thread,
+#                        Copy for Discord (JPG, MP4 / GIF re-encode), Hallow Paint button - with a fake clipboard, a made-up screen
+#                        and a fake Recycle Bin, never the real ones)
 param([switch]$Tests)
 $ErrorActionPreference = 'Stop'
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"

@@ -41,6 +41,9 @@ namespace HallowCapture
         [DataMember] public string RecordFormat = "mp4";   // mp4 | gif (mp4 falls back to gif when Windows can't write it)
         [DataMember] public int JpgQuality = 90;
         [DataMember] public int Delay = 5;              // seconds for "Delayed" (3, 5 or 10)
+        // ---- 1.2: library and Discord
+        [DataMember] public int DiscordLimitMb = 10;    // 10 | 25 | 50 - "Copy for Discord" keeps recordings under this
+        [DataMember] public bool OcrSearch;             // opt-in: the library reads the text in your pictures (encrypted index)
         // ---- hotkeys: "" = none, null = the default for this PC (see Hotkeys.Defaults)
         [DataMember] public Dictionary<string, string> Keys;
         // ---- clipboard history
@@ -59,7 +62,7 @@ namespace HallowCapture
         [DataMember] public string CountDay;            // captures today (a count only)
         [DataMember] public int CountToday;
 
-        [OnDeserializing] void Defaults(StreamingContext c) { AutoCopy = true; AutoSave = true; ShowCard = true; Format = "png"; RecordFormat = "mp4"; JpgQuality = 90; Delay = 5; HistoryOn = true; MaxItems = 200; MaxDays = 30; ForgetSecrets = true; UseHallowIcon = true; UseHallowAccent = true; Look = HallowCapture.Look.Follow; }
+        [OnDeserializing] void Defaults(StreamingContext c) { AutoCopy = true; AutoSave = true; ShowCard = true; Format = "png"; RecordFormat = "mp4"; JpgQuality = 90; Delay = 5; DiscordLimitMb = 10; HistoryOn = true; MaxItems = 200; MaxDays = 30; ForgetSecrets = true; UseHallowIcon = true; UseHallowAccent = true; Look = HallowCapture.Look.Follow; }
 
         public string SaveFolderRoot { get { return string.IsNullOrWhiteSpace(SaveRoot) ? Paths.DefaultSaveRoot : SaveRoot; } }
         public string Key(string action) { string v; if (Keys != null && Keys.TryGetValue(action, out v) && v != null) return v; return null; }
@@ -71,6 +74,7 @@ namespace HallowCapture
             if (RecordFormat != "gif") RecordFormat = "mp4";
             if (JpgQuality < 50 || JpgQuality > 100) JpgQuality = 90;
             if (Delay != 3 && Delay != 10) Delay = 5;
+            if (!Discord.Limits.Contains(DiscordLimitMb)) DiscordLimitMb = 10;
             if (MaxItems < 10) MaxItems = 10; if (MaxItems > 2000) MaxItems = 2000;
             if (MaxDays < 1) MaxDays = 1; if (MaxDays > 365) MaxDays = 365;
             Look = HallowCapture.Look.Normalize(Look);

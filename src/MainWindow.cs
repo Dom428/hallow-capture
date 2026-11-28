@@ -55,6 +55,7 @@ namespace HallowCapture
             act("Text (OCR)", "Drag over text to copy it (Windows' own OCR)", "ocr");
             act("Colour", "Click any pixel to copy its #RRGGBB", "color");
             var hb = Ui.Btn("Clipboard history", "Your recent copies", () => c.OpenHistory(IntPtr.Zero)); hb.Margin = new Thickness(0, 0, 8, 8); hb.Padding = new Thickness(14, 9, 14, 9); acts.Children.Add(hb);
+            var lb = Ui.Btn("Library", "Browse your captures and recordings by month, search them, copy them for Discord", () => c.OpenLibrary()); lb.Margin = new Thickness(0, 0, 8, 8); lb.Padding = new Thickness(14, 9, 14, 9); acts.Children.Add(lb);
             var actCard = new StackPanel(); actCard.Children.Add(acts);
             statusLine = Ui.Small(""); actCard.Children.Add(statusLine);
             sp.Children.Add(Ui.Card(actCard));
@@ -121,6 +122,15 @@ namespace HallowCapture
             rr.Children.Add(rf);
             rr.Children.Add(new TextBlock { Text = "Up to 60 s, no sound, saved next to your captures. MP4 uses Windows' own H.264 encoder (GIF if it's missing).", Foreground = Ui.Res("Muted"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), MaxWidth = 380 });
             sp.Children.Add(rr);
+            // 1.2: Copy for Discord and the library's text search
+            var dr = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+            dr.Children.Add(new TextBlock { Text = "Discord limit", VerticalAlignment = VerticalAlignment.Center, Width = 110 });
+            var dlim = new ComboBox { Style = Ui.St("Combo"), Width = 170, ItemsSource = Discord.Limits.Select(n => n + " MB" + (n == 10 ? " (free)" : n == 50 ? " (Nitro Basic)" : "")).ToList(), SelectedIndex = Math.Max(0, Array.IndexOf(Discord.Limits, s.DiscordLimitMb)) };
+            dlim.SelectionChanged += (o, e) => { s.DiscordLimitMb = Discord.Limits[Math.Max(0, dlim.SelectedIndex)]; c.SettingsChanged(); };
+            dr.Children.Add(dlim);
+            dr.Children.Add(new TextBlock { Text = "\"Copy for Discord\" keeps recordings under this (re-encoded with Windows' Media Foundation when bigger). Pictures become a JPG under 10 MB.", Foreground = Ui.Res("Muted"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), MaxWidth = 380 });
+            sp.Children.Add(dr);
+            sp.Children.Add(Ui.Switch("Library text search - read the words in my pictures with Windows' OCR so I can search them (on this PC only, stored encrypted; off deletes it)", s.OcrSearch, v => c.SetOcrSearch(v)));
             sp.Children.Add(Ui.Small("In a game that uses exclusive full screen, Windows gives screenshot tools a black picture - Hallow Clips' Ctrl+Alt+P takes screenshots inside games."));
             return Ui.Card(sp);
         }

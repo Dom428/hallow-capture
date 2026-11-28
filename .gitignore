@@ -5,3 +5,11 @@ tests/CaptureTests.exe
 snaps/
 package/HallowCapture.exe
 package/HallowCapture.exe.config
+card-paint-dark.png
+card-paint-light.png
+library-dark.png
+library-light.png
+library-recordings-dark.png
+library-recordings-light.png
+library-search-dark.png
+library-search-light.png
