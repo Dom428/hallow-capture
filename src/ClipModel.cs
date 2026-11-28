@@ -27,6 +27,7 @@ namespace HallowCapture
         public byte[] Png;
         public int ImageW, ImageH;
         public string Owner;   // the process that put it there (lower case, no .exe), or null
+        public string OwnerPath;   // its exe (for the app's icon in the popup), or null
     }
 
     public interface IClipboard
@@ -35,6 +36,7 @@ namespace HallowCapture
         bool Write(ClipItem item, byte[] png, bool plain); // puts an item back (plain = text only)
         bool SetImage(byte[] png, int w, int h);           // a capture
         bool SetText(string text);                         // OCR text, a colour
+        bool SetFiles(List<string> files);                 // a recording, "paste as file"
         uint Sequence { get; }                             // changes with every clipboard change
     }
 
@@ -56,6 +58,7 @@ namespace HallowCapture
         }
         public bool SetImage(byte[] png, int w, int h) { Writes++; Put(new ClipSnapshot { Png = png, ImageW = w, ImageH = h, Owner = "hallowcapture", Formats = new List<string> { "PNG" } }); return true; }
         public bool SetText(string text) { Writes++; Put(new ClipSnapshot { Text = text, Owner = "hallowcapture", Formats = new List<string> { "CF_UNICODETEXT" } }); return true; }
+        public bool SetFiles(List<string> files) { Writes++; Put(new ClipSnapshot { Files = new List<string>(files), Owner = "hallowcapture", Formats = new List<string> { "CF_HDROP" } }); return true; }
     }
 
     [DataContract]
@@ -70,7 +73,21 @@ namespace HallowCapture
         [DataMember] public bool Pinned;
         [DataMember] public bool Secret;          // looked like a password / code: forgotten after a minute
         [DataMember] public string Hash;          // to spot the same thing copied again
+        [DataMember] public string Source;        // the app it was copied from (process name) - for its icon, never shown to other apps
+        [DataMember] public string SourcePath;    // that app's exe
+        [DataMember] public int Copies;           // how many times this exact thing was copied (0 = once, from 1.0)
         public DateTime Time { get { return new DateTime(Ticks, DateTimeKind.Utc); } }
+        public int Times { get { return Math.Max(1, Copies); } }
+        // items that are "the same" for the popup: text ignoring case and spacing, the same file list, the same picture
+        public string GroupKey
+        {
+            get
+            {
+                if (Kind == "text") return "t:" + Regex.Replace(Text ?? "", @"\s+", " ").Trim().ToLowerInvariant();
+                if (Kind == "files") return "f:" + string.Join("|", (Files ?? new List<string>()).Select(f => f.ToLowerInvariant()).OrderBy(f => f));
+                return "i:" + Hash;
+            }
+        }
         // one line for the list
         public string Preview
         {
@@ -218,8 +235,13 @@ namespace HallowCapture
             if (kind == null) return null;
             var hash = HashOf(s);
             var same = Items.FirstOrDefault(i => i.Hash == hash);
-            if (same != null) { Items.Remove(same); same.Ticks = now().Ticks; Items.Insert(0, same); Prune(); return same; }
-            var it = new ClipItem { Id = Guid.NewGuid().ToString("N"), Kind = kind, Ticks = now().Ticks, Hash = hash };
+            if (same != null)
+            {
+                Items.Remove(same); same.Ticks = now().Ticks; same.Copies = same.Times + 1;
+                if (s.Owner != null) { same.Source = s.Owner; same.SourcePath = s.OwnerPath; }
+                Items.Insert(0, same); Prune(); return same;
+            }
+            var it = new ClipItem { Id = Guid.NewGuid().ToString("N"), Kind = kind, Ticks = now().Ticks, Hash = hash, Source = s.Owner, SourcePath = s.OwnerPath, Copies = 1 };
             if (kind == "text") { it.Text = s.Text; it.Rtf = s.Rtf; it.Html = s.Html; it.Secret = ClipPrivacy.LooksSecret(s.Text); }
             else if (kind == "files") it.Files = new List<string>(s.Files);
             else
@@ -262,6 +284,18 @@ namespace HallowCapture
         {
             return Items.Where(i => i.Pinned).Concat(Items.Where(i => !i.Pinned)).Where(i => i.Matches(query)).ToList();
         }
+        // the popup's list: like View, but items that are the same (GroupKey) are one row - the newest - with every copy counted
+        public List<ClipGroup> Groups(string query)
+        {
+            var list = new List<ClipGroup>(); var byKey = new Dictionary<string, ClipGroup>();
+            foreach (var i in View(query))
+            {
+                ClipGroup g;
+                if (byKey.TryGetValue(i.GroupKey, out g)) { g.All.Add(i); if (i.Pinned) g.Pinned = true; continue; }
+                g = new ClipGroup { Item = i, Pinned = i.Pinned }; g.All.Add(i); byKey[i.GroupKey] = g; list.Add(g);
+            }
+            return list;
+        }
         public bool Pin(string id, bool on) { var i = Items.FirstOrDefault(x => x.Id == id); if (i == null) return false; i.Pinned = on; return true; }
         public bool Delete(string id)
         {
@@ -281,6 +315,14 @@ namespace HallowCapture
             var s = Items.Where(i => i.Secret && !i.Pinned).Select(i => (DateTime?)(i.Time + SecretLife)).OrderBy(x => x).FirstOrDefault();
             return ForgetSecrets ? s : null;
         }
+    }
+
+    public class ClipGroup
+    {
+        public ClipItem Item;                                // the newest (or the pinned one, listed first)
+        public readonly List<ClipItem> All = new List<ClipItem>();
+        public bool Pinned;
+        public int Copies { get { return All.Sum(i => i.Times); } }
     }
 
     // sends Ctrl+V to a window (WinPaste on the desktop; tests use a stand-in that only records)
@@ -324,6 +366,34 @@ namespace HallowCapture
             try { Store.Save(); } catch { }
             var c = Changed; if (c != null) c();
             return target == IntPtr.Zero || paster == null || paster.Paste(target);
+        }
+        // a picture as a file: written (decrypted) to a PNG in dir, that file put on the clipboard, then Ctrl+V. The file is deleted
+        // by Controller after a day (CleanPasteFolder). Returns the file, or null.
+        public string PasteAsFile(ClipItem it, IntPtr target, string dir, DateTime localNow)
+        {
+            if (it == null || it.Kind != "image") return null;
+            var png = Store.Image(it); if (png == null) return null;
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "Picture " + localNow.ToString("yyyy-MM-dd HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture) + ".png");
+            for (int n = 2; File.Exists(path) && n < 100; n++) path = Path.Combine(dir, "Picture " + localNow.ToString("yyyy-MM-dd HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture) + " (" + n + ").png");
+            File.WriteAllBytes(path, png);
+            if (!Clip.SetFiles(new List<string> { path })) return null;
+            ownSeq = Clip.Sequence;
+            if (target != IntPtr.Zero && paster != null) paster.Paste(target);
+            return path;
+        }
+        // "paste as file" pictures older than a day go (only our own "Picture *.png" names, only in that folder)
+        public static int CleanPasteFolder(string dir, DateTime utcNow)
+        {
+            int n = 0;
+            try
+            {
+                if (!Directory.Exists(dir)) return 0;
+                foreach (var f in Directory.GetFiles(dir, "Picture *.png", SearchOption.TopDirectoryOnly))
+                    try { if (utcNow - File.GetLastWriteTimeUtc(f) > TimeSpan.FromDays(1)) { File.Delete(f); n++; } } catch { }
+            }
+            catch { }
+            return n;
         }
         // our own copy of a capture / OCR text: noted so the history doesn't keep it twice from the change message
         public void MarkOwn() { ownSeq = Clip.Sequence; }

@@ -22,14 +22,17 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Capture")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Screenshots and a private clipboard history")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
+// built with csc (no project file): this tells .NET (and WPF) the app targets 4.8, so WPF's per-monitor DPI support is on -
+// together with the PerMonitorV2 manifest embedded by build.ps1 (/win32manifest) and HallowCapture.exe.config
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace HallowCapture
 {
     public static class Program
     {
-        public const string Version = "1.0";
+        public const string Version = "1.1";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -118,6 +121,7 @@ namespace HallowCapture
         {
             if (Paths.TestMode) Notice.Log = msg => { try { File.AppendAllText(Path.Combine(Paths.Dir, "notice.log"), DateTime.Now.ToString("HH:mm:ss") + " " + msg + Environment.NewLine); } catch { } };
             try { Store.Load(); } catch { }
+            ClipHistory.CleanPasteFolder(Paths.PasteDir, DateTime.UtcNow);
             History.Changed += () => WriteStatus(false);
             if (!Paths.TestMode)
             {
@@ -153,15 +157,24 @@ namespace HallowCapture
                 case "delayed": StartCapture("region", S.Delay); break;
                 case "ocr": StartCapture("ocr", 0); break;
                 case "color": StartCapture("color", 0); break;
+                case "scroll": StartCapture("scroll", 0); break;
+                case "record": if (Recording) StopRecording(); else StartCapture("record", 0); break;
                 case "history": OpenHistory(Native.GetForegroundWindow()); break;
             }
         }
 
         // ================================================================ capturing
-        // mode: region | window | screen | all | ocr | color. Returns null when it started (or finished), else why not.
+        // mode: region | window | screen | all | ocr | color | scroll | record. Returns null when it started (or finished), else why not.
         public string StartCapture(string mode, int delay)
         {
             if (overlay != null) return "A capture is already open";
+            if (mode == "record" && Recording) { StopRecording(); return null; }
+            if (scrolling && mode == "scroll") return "A scrolling capture is already running";
+            if (!Paths.TestMode && (mode == "scroll" || mode == "record") && Games.FullscreenOn)
+            {
+                Flash("triangle-exclamation", mode == "record" ? "Hallow Capture never records while a full-screen game is in front - Hallow Clips records games." : "Not while a full-screen game is in front - it would lose focus.", 5);
+                return "A full-screen game is in front";
+            }
             if (delay > 0)
             {
                 Flash("stopwatch", "Capturing in " + delay + " seconds...", Math.Min(delay, 2.5));
@@ -186,7 +199,7 @@ namespace HallowCapture
             if (Paths.TestMode) return TestModeCapture(mode);
             if (card != null) { try { card.Close(); } catch { } card = null; }
             notice.Hide();
-            var om = mode == "window" ? OverlayMode.Window : mode == "ocr" ? OverlayMode.Ocr : mode == "color" ? OverlayMode.Color : OverlayMode.Region;
+            var om = mode == "window" ? OverlayMode.Window : mode == "ocr" ? OverlayMode.Ocr : mode == "color" ? OverlayMode.Color : mode == "scroll" ? OverlayMode.Scroll : mode == "record" ? OverlayMode.Record : OverlayMode.Region;
             var mainWasOpen = main != null && main.IsVisible;
             if (mainWasOpen) { main.Hide(); Thread.Sleep(220); }
             try
@@ -202,6 +215,8 @@ namespace HallowCapture
         string TestModeCapture(string mode)
         {
             var v = Screen.Virtual; var full = Screen.Grab(v);
+            if (mode == "scroll") { StartScroll(new FakeScrollPage(420, 300, 1800, 36, 24), "test page"); return null; }
+            if (mode == "record") return StartRecording(new PxRect(v.W / 4, v.H / 4, v.W / 2, v.H / 2));
             if (mode == "color") { var c = Img.Hex(Img.PixelAt(full, v.W / 4, v.H / 4)); Clip.SetText(c); Flash("droplet", "Copied " + c, 2); return null; }
             var r = mode == "window" ? new PxRect((int)(v.W * 0.06), (int)(v.H * 0.12), (int)(v.W * 0.36), (int)(v.H * 0.5)) : new PxRect(v.W / 4, v.H / 4, v.W / 2, v.H / 2);
             OverlayDone(new OverlayResult { Mode = mode == "ocr" ? OverlayMode.Ocr : mode == "window" ? OverlayMode.Window : OverlayMode.Region, Image = Img.Crop(full, r), Rect = r });
@@ -219,12 +234,140 @@ namespace HallowCapture
             if (r.CopiedColor != null) { CopyText(r.CopiedColor); Flash("droplet", "Copied " + r.CopiedColor, 2.5); return; }
             if (r.Cancelled) return;
             if (r.Mode == OverlayMode.Color) { CopyText(r.Color); Flash("droplet", "Copied " + r.Color, 2.5); return; }
+            if (r.Mode == OverlayMode.Record)
+            {
+                // a moment for the overlay to be gone from the screen (Windows fades closing windows), then start
+                var rect = r.Rect; var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+                t.Tick += (s, e) => { t.Stop(); var err = StartRecording(rect); if (err != null) Flash("triangle-exclamation", err, 5); };
+                t.Start(); return;
+            }
+            if (r.Mode == OverlayMode.Scroll)
+            {
+                if (r.Rect.W < 40 || r.Rect.H < 60) { Flash("triangle-exclamation", "That part is too small to scroll - pick at least 40 x 60 pixels.", 4); return; }
+                StartScroll(new WindowScrollTarget(Screen, r.Rect), null); return;
+            }
             if (r.Image == null) return;
             if (r.Mode == OverlayMode.Ocr) { RunOcr(r.Image); return; }
             Finish(r.Image, r.Mode == OverlayMode.Window ? "window" : "region", r.Window, false);
         }
 
-        public void Finish(BitmapSource img, string how, WinInfo win, bool game)
+        // ================================================================ scrolling capture
+        bool scrolling;
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+        void StartScroll(IScrollTarget target, string label)
+        {
+            scrolling = true;
+            Flash("arrows-up-down", "Scrolling and stitching... Esc stops.", 30);
+            new Thread(() =>
+            {
+                BitmapSource img = null; string note = null, err = null;
+                try
+                {
+                    if (!Paths.TestMode) Thread.Sleep(280);   // the overlay is gone from the screen
+                    var ses = new ScrollSession(target);
+                    if (Paths.TestMode) ses.SettleMs = 0;
+                    else ses.StopRequested = () => (GetAsyncKeyState(0x1B) & 0x8000) != 0 || Games.FullscreenOn;
+                    ses.Progress = h => ui.BeginInvoke(new Action(() => Flash("arrows-up-down", "Scrolling and stitching... " + h.ToString("N0") + " px so far. Esc stops.", 30)));
+                    img = ses.Run(); note = ses.Note; if (img != null) img.Freeze();
+                }
+                catch (Exception e) { err = e.Message; }
+                ui.BeginInvoke(new Action(() =>
+                {
+                    scrolling = false; notice.Hide();
+                    if (err != null || img == null) { Flash("triangle-exclamation", "The scrolling capture didn't work: " + (err ?? "no picture"), 6); return; }
+                    Finish(img, "scroll", null, false, note);
+                }));
+            }) { IsBackground = true, Name = "scroll-capture" }.Start();
+        }
+
+        // ================================================================ recording (a region, up to 60 s, MP4 or GIF, no sound)
+        Recorder rec; RecordBar recBar; RecordFrame recFrame; DispatcherTimer recTick; RegionGrabber recGrab;
+        public bool Recording { get { return rec != null; } }
+        public string LastRecording;
+        public readonly ManualResetEvent RecordingIdle = new ManualResetEvent(true);
+        public string StartRecording(PxRect r)
+        {
+            if (rec != null) return "Already recording";
+            if (!Paths.TestMode && Games.FullscreenOn) return "Hallow Capture never records while a full-screen game is in front.";
+            int w, h, k; Recorder.FrameSize(r, out w, out h, out k);
+            if (w < 16 || h < 16) return "That region is too small to record.";
+            string fmt = S.RecordFormat, fallback = null;
+            if (fmt == "mp4" && !MF.Mp4Available(Paths.Dir))
+            { fmt = "gif"; fallback = "Windows can't write MP4 on this PC (Media Foundation's H.264 encoder is missing - e.g. Windows N without the Media Feature Pack), so this is a GIF."; }
+            var path = Naming.Unique("Recording", S.SaveFolderRoot, DateTime.Now, fmt, File.Exists);
+            try { Directory.CreateDirectory(Path.GetDirectoryName(path)); using (new FileStream(path, FileMode.CreateNew)) { } File.Delete(path); }   // can we write there? (Controlled folder access)
+            catch (Exception e) { return Naming.SaveError(path, e); }
+            Func<IFrameWriter> writer = () => fmt == "mp4" ? (IFrameWriter)new Mp4Writer(path, w, h, 30) : new GifWriter(new FileStream(path, FileMode.Create), w, h, true);
+            byte[] full = k > 1 ? new byte[r.W * r.H * 4] : null; BitmapSource first = null;
+            Action<byte[]> grab;
+            if (Paths.TestMode || !Screen.Real)
+            {
+                // test mode: the made-up screen with a moving square - never the real screen
+                var basePx = Img.Pixels(Screen.Grab(new PxRect(r.X, r.Y, w, h))); int n = 0;
+                grab = into => { Buffer.BlockCopy(basePx, 0, into, 0, Math.Min(into.Length, basePx.Length)); int x0 = (n++ * 9) % Math.Max(1, w - 40); for (int y = 10; y < 50 && y < h; y++) for (int x = x0; x < x0 + 40; x++) { int i = (y * w + x) * 4; into[i] = 0x2E; into[i + 1] = 0xC4; into[i + 2] = 0xB6; } };
+            }
+            else
+            {
+                try { recGrab = new RegionGrabber(new PxRect(r.X, r.Y, k > 1 ? r.W : w, k > 1 ? r.H : h)); }
+                catch (Exception e) { try { File.Delete(path); } catch { } return e.Message; }
+                var g = recGrab;
+                grab = k == 1 ? (Action<byte[]>)(into => g.Grab(into)) : (into => { g.Grab(full); Recorder.Downscale(full, r.W, r.H, into, w, h, k); });
+            }
+            var firstHolder = new byte[w * h * 4]; bool haveFirst = false;
+            Action<byte[]> grabAndKeep = into => { grab(into); if (!haveFirst) { Buffer.BlockCopy(into, 0, firstHolder, 0, into.Length); haveFirst = true; } };
+            var recorder = new Recorder(w, h, fmt == "mp4" ? 30 : 15, grabAndKeep, writer);
+            recorder.GameInFront = () => !Paths.TestMode && Games.FullscreenOn;
+            recorder.Finished += x => ui.BeginInvoke(new Action(() => { if (haveFirst) first = Img.Make(w, h, firstHolder); RecordingDone(x, path, first, fallback); }));
+            rec = recorder; RecordingIdle.Reset();
+            if (!Paths.TestMode)
+            {
+                if (card != null) { try { card.Close(); } catch { } card = null; }
+                notice.Hide();
+                recFrame = new RecordFrame(r); recFrame.Show();
+                recBar = new RecordBar(fmt) { OnStop = StopRecording }; recBar.Show(); recBar.UpdateLayout(); recBar.PlaceFor(r);
+                recTick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+                recTick.Tick += (s, e) => { if (rec != null && recBar != null) recBar.SetTime(rec.ElapsedMs); };
+                recTick.Start();
+            }
+            recorder.Start();
+            WriteStatus(false);
+            return null;
+        }
+        public void StopRecording() { if (rec != null) rec.Stop("stopped"); }
+        void RecordingDone(Recorder r, string path, BitmapSource first, string fallback)
+        {
+            rec = null;
+            if (recTick != null) { recTick.Stop(); recTick = null; }
+            if (recBar != null) { try { recBar.Close(); } catch { } recBar = null; }
+            if (recFrame != null) { try { recFrame.Close(); } catch { } recFrame = null; }
+            if (recGrab != null) { try { recGrab.Dispose(); } catch { } recGrab = null; }
+            long bytes = 0; try { bytes = new FileInfo(path).Length; } catch { }
+            if (r.Error != null || bytes == 0)
+            {
+                try { if (File.Exists(path)) File.Delete(path); } catch { }
+                RecordingIdle.Set(); WriteStatus(false);
+                Flash("triangle-exclamation", r.Error ?? "The recording came out empty.", 6); return;
+            }
+            S.Count(DateTime.Now); S.Save(); LastFile = path; LastRecording = path;
+            RecordingIdle.Set(); WriteStatus(true);
+            var why = r.StopReason == "stopped" || r.StopReason == null ? "" : "Stopped by itself: " + r.StopReason + ". ";
+            var note = why + (fallback != null ? fallback + " " : "") + "Saved to " + Path.GetFileName(Path.GetDirectoryName(path)) + "\\" + Path.GetFileName(path) + (r.Dropped > 0 ? " (" + r.Dropped + " frames skipped - the PC was busy)" : "");
+            if (Paths.TestMode || Games.FullscreenOn) { Flash("video", note, 4); return; }
+            var c = new RecordingCard(path, first, r.ElapsedMs, bytes, note);
+            c.OnPlay = () => { try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch (Exception e) { c.Note("Couldn't open it: " + e.Message); } };
+            c.OnFolder = () => { try { Process.Start("explorer.exe", "/select,\"" + path + "\""); } catch { } };
+            c.OnCopy = () => { try { Clip.SetFiles(new List<string> { path }); c.Note("The file is on the clipboard - paste it into a chat or a folder."); } catch { } };
+            c.OnDelete = () =>
+            {
+                try { if (File.Exists(path)) Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin); }
+                catch (Exception e) { c.Note("Couldn't delete it: " + e.Message); return; }
+                c.Close(); Flash("trash-can", "Moved to the Recycle Bin.", 2.5);
+            };
+            c.ShowAt(SystemParameters.WorkArea);
+        }
+
+        public void Finish(BitmapSource img, string how, WinInfo win, bool game) { Finish(img, how, win, game, null); }
+        public void Finish(BitmapSource img, string how, WinInfo win, bool game, string extraNote)
         {
             if (img == null) { Flash("triangle-exclamation", "Windows gave no picture.", 4); return; }
             bool black = Img.DarkShare(img) > 0.995 || (game && Games.Exclusive);
@@ -243,6 +386,7 @@ namespace HallowCapture
             else note = S.AutoCopy ? "Copied to the clipboard." : "Not saved yet.";
             WriteStatus(true);
             if (black) note = Games.BlackNote;
+            if (extraNote != null) { note = extraNote + " " + note; Flash("arrows-up-down", extraNote, 6); }
             if (game || !S.ShowCard || Paths.TestMode) { if (game) Flash("camera", note, 3); return; }
             ShowCard(img, file, note);
         }
@@ -251,7 +395,7 @@ namespace HallowCapture
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
-                var fmt = path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ? "jpg" : "png";
+                var fmt = path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ? "jpg" : path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) && Img.WebPAvailable ? "webp" : "png";
                 var tmp = path + ".part"; File.WriteAllBytes(tmp, Img.Encode(img, fmt, S.JpgQuality));
                 if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
                 return null;
@@ -275,7 +419,7 @@ namespace HallowCapture
                     if (err == null) { c.File = path; LastFile = path; c.Note("Saved to " + Path.GetFileName(path)); } else c.Note(err);
                     return;
                 }
-                var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "PNG picture|*.png|JPG picture|*.jpg", FileName = Path.GetFileName(c.File), InitialDirectory = Path.GetDirectoryName(c.File) };
+                var dlg = new Microsoft.Win32.SaveFileDialog { Filter = Naming.SaveFilter, FileName = Path.GetFileName(c.File), InitialDirectory = Path.GetDirectoryName(c.File) };
                 if (dlg.ShowDialog() == true) { var err = SaveImage(c.Picture, dlg.FileName); c.Note(err ?? "Saved a copy as " + Path.GetFileName(dlg.FileName)); }
             };
             c.OnEdit = () => { c.Close(); OpenEditor(c.Picture, c.File); };
@@ -336,14 +480,30 @@ namespace HallowCapture
             p.Closed += (s, e) => { if (popup == p) popup = null; };
             WirePopup(p);
             p.Paste = (it, plain) => { p.CloseQuietly(); ui.BeginInvoke(new Action(() => { if (!History.Paste(it, plain, target)) Flash("triangle-exclamation", "Couldn't paste that item.", 3); }), DispatcherPriority.Background); };
+            p.PasteFile = it => { p.CloseQuietly(); ui.BeginInvoke(new Action(() => { string f = null; try { f = History.PasteAsFile(it, target, Paths.PasteDir, DateTime.Now); } catch { } if (f == null) Flash("triangle-exclamation", "Couldn't paste that picture as a file.", 3); }), DispatcherPriority.Background); };
             Native.POINT c; Native.GetCursorPos(out c);
-            double k = 96.0 / Math.Max(96, Native.GetDpiForSystem());
-            p.PlaceNear(SystemParameters.WorkArea, new Point(c.X * k, c.Y * k));
+            p.PlaceNearPx(c.X, c.Y);
             p.Show(); p.Activate();
+        }
+        // the app a copy came from: its own icon (from its exe), cached
+        readonly Dictionary<string, ImageSource> appIcons = new Dictionary<string, ImageSource>(StringComparer.OrdinalIgnoreCase);
+        public ImageSource SourceIcon(ClipItem it)
+        {
+            if (it == null || string.IsNullOrEmpty(it.SourcePath)) return null;
+            ImageSource s; if (appIcons.TryGetValue(it.SourcePath, out s)) return s;
+            try
+            {
+                if (File.Exists(it.SourcePath))
+                    using (var ic = System.Drawing.Icon.ExtractAssociatedIcon(it.SourcePath))
+                    { var b = Imaging.CreateBitmapSourceFromHIcon(ic.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()); b.Freeze(); s = b; }
+            }
+            catch { s = null; }
+            appIcons[it.SourcePath] = s; return s;
         }
         public void WirePopup(ClipPopup p)
         {
-            p.View = q => Store.View(q);
+            p.Groups = q => Store.Groups(q);
+            p.SourceIcon = SourceIcon;
             p.Thumb = it => { var png = Store.Image(it); return png == null ? null : Img.Shrink(Img.Decode(png), 320); };
             p.Delete = it => { Store.Delete(it.Id); try { Store.Save(); } catch { } WriteStatus(false); };
             p.TogglePin = it => { Store.Pin(it.Id, !it.Pinned); try { Store.Save(); } catch { } };
@@ -420,6 +580,9 @@ namespace HallowCapture
             var del = new WF.ToolStripMenuItem("Delayed capture");
             foreach (var sec in new[] { 3, 5, 10 }) { var n = sec; var it = new WF.ToolStripMenuItem(n + " seconds"); it.Click += (s, e) => ui.BeginInvoke(new Action(() => StartCapture("region", n)), DispatcherPriority.Background); del.DropDownItems.Add(it); }
             trayMenu.Items.Add(del);
+            add("Scrolling capture", k["scroll"], () => StartCapture("scroll", 0));
+            if (Recording) add("Stop recording", k["record"], StopRecording);
+            else add("Record a region (" + (S.RecordFormat == "gif" ? "GIF" : "MP4") + ", up to 60 s)", k["record"], () => StartCapture("record", 0));
             add("Copy text from a region (OCR)", k["ocr"], () => StartCapture("ocr", 0));
             add("Pick a colour", k["color"], () => StartCapture("color", 0));
             trayMenu.Items.Add(new WF.ToolStripSeparator());
@@ -475,8 +638,8 @@ namespace HallowCapture
             }
             if (cmd == "capture")
             {
-                var mode = arg == "" ? "region" : arg == "fullscreen" || arg == "monitor" ? "screen" : arg;
-                if (!new[] { "region", "window", "screen", "all" }.Contains(mode)) return "error use capture region, window, screen or all";
+                var mode = arg == "" ? "region" : arg == "fullscreen" || arg == "monitor" ? "screen" : arg == "scrolling" ? "scroll" : arg;
+                if (!new[] { "region", "window", "screen", "all", "scroll", "record" }.Contains(mode)) return "error use capture region, window, screen, all, scroll or record";
                 int delay = 0; int di = Array.FindIndex(parts, p => p.ToLowerInvariant() == "delay");
                 if (di > 0 && di + 1 < parts.Length && (!int.TryParse(parts[di + 1], out delay) || delay < 0 || delay > 30)) return "error delay is 0 to 30 seconds";
                 string err = null, before = null, after = null;
@@ -486,6 +649,20 @@ namespace HallowCapture
                 if ((mode == "screen" || mode == "all") && delay == 0) { reply["saved"] = after != null && after != before; if (after != null && after != before) reply["name"] = Path.GetFileName(after); }
                 else reply["started"] = true;
                 return "ok " + Family.Json(reply);
+            }
+            if (cmd == "record")
+            {
+                // record [start] | stop (waits up to 10 s for the file) | status - replies carry the file's name only, never a path
+                if (arg == "" || arg == "start") { string err = null; if (!OnUi(() => err = Recording ? "already recording" : StartCapture("record", 0))) return "error busy"; return err == null ? "ok " + Family.Json(new Dictionary<string, object> { { "started", true } }) : "error " + Family.OneLine(err); }
+                if (arg == "stop")
+                {
+                    bool was = false; if (!OnUi(() => { was = Recording; StopRecording(); })) return "error busy";
+                    if (!was) return "error not recording";
+                    RecordingIdle.WaitOne(10000); string name = null; OnUi(() => name = LastRecording == null ? null : Path.GetFileName(LastRecording));
+                    return "ok " + Family.Json(new Dictionary<string, object> { { "saved", name != null }, { "name", name } });
+                }
+                if (arg == "status") { bool on = false; OnUi(() => on = Recording); return "ok " + Family.Json(new Dictionary<string, object> { { "recording", on } }); }
+                return "error use record, record stop or record status";
             }
             if (cmd == "pause")
             {
@@ -504,6 +681,7 @@ namespace HallowCapture
             var hist = it("history", "Clipboard history", null); if (!S.HistoryOn) hist["enabled"] = false;
             return new List<object> {
                 it("region", "Capture region", null), it("window", "Capture window", null), it("screen", "Capture screen", null), it("delayed", "Delayed capture (" + S.Delay + " s)", null),
+                it("scroll", "Scrolling capture", null), it("record", Recording ? "Stop recording" : "Record a region", null),
                 it("ocr", "Copy text (OCR)", null), it("color", "Pick a colour", null), new Dictionary<string, object> { { "id", "-" } },
                 hist, it("pause", "Pause clipboard history", S.HistoryPaused), it("folder", "Open captures folder", null), it("settings", "Settings", null) };
         }
@@ -511,7 +689,7 @@ namespace HallowCapture
         {
             switch (id)
             {
-                case "region": case "window": case "screen": case "all": case "ocr": case "color": return StartCapture(id, 0);
+                case "region": case "window": case "screen": case "all": case "ocr": case "color": case "scroll": case "record": return StartCapture(id, 0);
                 case "delayed": return StartCapture("region", S.Delay);
                 case "history": OpenHistory(IntPtr.Zero); return null;
                 case "pause": SetPaused(!S.HistoryPaused); return null;
@@ -530,13 +708,14 @@ namespace HallowCapture
                 { "historyOn", S.HistoryOn }, { "paused", S.HistoryPaused }, { "hotkeys", Keys }, { "hotkeysTaken", new List<string>(TakenKeys) },
                 { "saveFolder", S.SaveFolderRoot }, { "format", S.Format }, { "autoCopy", S.AutoCopy }, { "autoSave", S.AutoSave },
                 { "maxItems", S.MaxItems }, { "maxDays", S.MaxDays }, { "trayHosted", hostedByHub }, { "look", Look.IsLight ? "light" : "dark" },
+                { "recording", Recording }, { "recordFormat", S.RecordFormat },
                 { "lastCrash", Crash.Last().HasValue ? Family.Time(Crash.Last().Value) : null } });
         }
         DispatcherTimer statusSoon;
         public void WriteStatus(bool force)
         {
             if (SnapMode) return;
-            var key = Store.Items.Count + "|" + S.HistoryPaused + "|" + S.HistoryOn + "|" + S.Today(DateTime.Now) + "|" + string.Join(",", Keys.Values) + "|" + string.Join(",", TakenKeys) + "|" + hostedByHub + "|" + S.SaveFolderRoot + "|" + S.Format + S.AutoCopy + S.AutoSave + S.MaxItems + S.MaxDays + Look.IsLight + exiting;
+            var key = Store.Items.Count + "|" + S.HistoryPaused + "|" + S.HistoryOn + "|" + S.Today(DateTime.Now) + "|" + string.Join(",", Keys.Values) + "|" + string.Join(",", TakenKeys) + "|" + hostedByHub + "|" + S.SaveFolderRoot + "|" + S.Format + S.AutoCopy + S.AutoSave + S.MaxItems + S.MaxDays + Look.IsLight + exiting + Recording + S.RecordFormat;
             if (!force && key == lastStatus) return; lastStatus = key;
             if (statusSoon == null) { statusSoon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) }; statusSoon.Tick += (s, e) => { statusSoon.Stop(); var json = StatusJson(); new Thread(() => Family.WriteStatus(json)) { IsBackground = true }.Start(); }; }
             statusSoon.Stop(); statusSoon.Start();
@@ -574,6 +753,7 @@ namespace HallowCapture
         public void Quit()
         {
             if (exiting) return; exiting = true;
+            if (rec != null) { var r = rec; r.Stop("Hallow Capture closed"); r.Wait(8000); }   // the recording is finished and saved first
             try { WriteStatusNow(); } catch { }
             Family.Stopping = true;
             if (hotkeys != null) hotkeys.Dispose();

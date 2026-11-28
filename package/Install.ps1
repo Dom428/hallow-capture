@@ -5,6 +5,7 @@ New-Item -ItemType Directory -Force $dest | Out-Null
 Get-Process HallowCapture -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 500
 Copy-Item (Join-Path $PSScriptRoot 'HallowCapture.exe') $dest -Force
+Copy-Item (Join-Path $PSScriptRoot 'HallowCapture.exe.config') $dest -Force -ErrorAction SilentlyContinue   # per-monitor DPI (1.1)
 Copy-Item (Join-Path $PSScriptRoot 'README.txt') $dest -Force -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $PSScriptRoot 'Uninstall.ps1') $dest -Force -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $PSScriptRoot 'FontAwesome-LICENSE.txt') $dest -Force -ErrorAction SilentlyContinue

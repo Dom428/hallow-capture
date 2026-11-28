@@ -37,12 +37,24 @@ namespace HallowCapture
                     Snap.Save(ed, Path.Combine(dir, "editor-" + tool + "-" + look + ".png"), 1100, 720); ed.Close();
                 }
 
-                foreach (var mode in new[] { OverlayMode.Region, OverlayMode.Window, OverlayMode.Color })
+                // 1.1: quick redact preview, a long (scrolling) capture in the card and the editor, the recording bar and card
+                var red = new EditorWindow(RedactPicture(), null);
+                red.ShowRedact(RedactBoxes());
+                Snap.Save(red, Path.Combine(dir, "editor-redact-" + look + ".png"), 1100, 720); red.Close();
+                var page = new FakeScrollPage(420, 300, 1500, 36, 24); var ses = new ScrollSession(page) { SettleMs = 0 }; var longPic = ses.Run();
+                var lc = new CaptureCard(longPic, @"C:\Users\you\Hallow Captures\2026-11\Capture 2026-11-28 10-12-40.png", "Copied and saved to 2026-11\\Capture 2026-11-28 10-12-40.png");
+                Snap.Save(lc, Path.Combine(dir, "card-scroll-" + look + ".png"), 384, 0); lc.Close();
+                var le = new EditorWindow(longPic, null); Snap.Save(le, Path.Combine(dir, "editor-long-" + look + ".png"), 1100, 720); le.Close();
+                var bar = new RecordBar("mp4"); bar.SetTime(12400); Snap.Save(bar, Path.Combine(dir, "record-bar-" + look + ".png"), 330, 0); bar.Close();
+                var rc = new RecordingCard(@"C:\Users\you\Hallow Captures\2026-11\Recording 2026-11-28 10-20-03.mp4", desk.Grab(new PxRect(300, 120, 640, 360)), 12400, 3480000, "Saved to 2026-11\\Recording 2026-11-28 10-20-03.mp4");
+                Snap.Save(rc, Path.Combine(dir, "record-card-" + look + ".png"), 384, 0); rc.Close();
+
+                foreach (var mode in new[] { OverlayMode.Region, OverlayMode.Window, OverlayMode.Color, OverlayMode.Scroll, OverlayMode.Record })
                 {
                     var ov = new CaptureOverlay(desk, mode, null);
                     ov.Freeze(new List<WinInfo> { new WinInfo { Bounds = new PxRect(77, 86, 461, 360), Title = "Notes - Hallow test window" }, new WinInfo { Bounds = new PxRect(704, 216, 435, 324), Title = "Scoreboard" } });
                     ov.Build();
-                    if (mode == OverlayMode.Region) { ov.Dragging = true; ov.Sx = 110; ov.Sy = 120; ov.Cx = 470; ov.Cy = 380; }
+                    if (mode == OverlayMode.Region || mode == OverlayMode.Scroll || mode == OverlayMode.Record) { ov.Dragging = true; ov.Sx = 110; ov.Sy = 120; ov.Cx = 470; ov.Cy = 380; }
                     else if (mode == OverlayMode.Window) { ov.Cx = 300; ov.Cy = 250; ov.Hover = ov.Wins[0]; }
                     else { ov.Cx = 200; ov.Cy = 528; }
                     ov.Refresh();
@@ -52,6 +64,7 @@ namespace HallowCapture
                 }
 
                 var pop = new ClipPopup(); c.WirePopup(pop); pop.Thumb = it => SnapThumb; pop.Now = () => new DateTime(2026, 11, 27, 15, 0, 0, DateTimeKind.Utc);
+                pop.SourceIcon = it => FakeAppIcon(it.Source);   // made-up app icons (no exe is read in --snap)
                 pop.Fill();
                 Snap.Save(pop, Path.Combine(dir, "popup-" + look + ".png"), pop.Width, pop.Height); pop.CloseQuietly();
 
@@ -71,17 +84,64 @@ namespace HallowCapture
             var t = new DateTime(2026, 11, 27, 15, 0, 0, DateTimeKind.Utc);
             Func<int, long> ago = m => t.AddMinutes(-m).Ticks;
             c.Store.Items = new List<ClipItem> {
-                new ClipItem { Id = "p1", Kind = "text", Text = "Meet at the usual server, 9 pm - bring the new loadouts", Ticks = ago(600), Pinned = true },
-                new ClipItem { Id = "a1", Kind = "text", Text = "https://example.com/patch-notes/season-4", Ticks = ago(0) },
-                new ClipItem { Id = "a2", Kind = "image", W = 520, H = 340, Ticks = ago(3) },
-                new ClipItem { Id = "a3", Kind = "files", Files = new List<string> { @"C:\Users\you\Hallow Captures\2026-11\Capture 2026-11-27 14-03-05.png", @"C:\Users\you\Desktop\notes.txt" }, Ticks = ago(25) },
-                new ClipItem { Id = "a4", Kind = "text", Text = "SELECT name, score FROM players WHERE season = 4 ORDER BY score DESC;", Ticks = ago(80) },
-                new ClipItem { Id = "a5", Kind = "text", Text = "Thanks for the carry last night! Same time Friday?", Ticks = ago(200) },
+                new ClipItem { Id = "p1", Kind = "text", Text = "Meet at the usual server, 9 pm - bring the new loadouts", Ticks = ago(600), Pinned = true, Source = "discord" },
+                new ClipItem { Id = "a1", Kind = "text", Text = "https://example.com/patch-notes/season-4", Ticks = ago(0), Source = "msedge", Copies = 3 },
+                new ClipItem { Id = "a2", Kind = "image", W = 520, H = 340, Ticks = ago(3), Source = "hallowcapture" },
+                new ClipItem { Id = "a3", Kind = "files", Files = new List<string> { @"C:\Users\you\Hallow Captures\2026-11\Capture 2026-11-27 14-03-05.png", @"C:\Users\you\Desktop\notes.txt" }, Ticks = ago(25), Source = "explorer" },
+                new ClipItem { Id = "a6", Kind = "text", Text = "https://Example.com/patch-notes/season-4 ", Ticks = ago(40), Source = "chrome" },
+                new ClipItem { Id = "a4", Kind = "text", Text = "SELECT name, score FROM players WHERE season = 4 ORDER BY score DESC;", Ticks = ago(80), Source = "code" },
+                new ClipItem { Id = "a5", Kind = "text", Text = "Thanks for the carry last night! Same time Friday?", Ticks = ago(200 + 1440), Source = "discord" },
             };
             var desk = new SyntheticScreen(1280, 720); var thumb = desk.Grab(new PxRect(60, 70, 520, 340));
             SnapThumb = Img.Shrink(thumb, 320);   // the picture item's thumbnail comes from the synthetic desktop, not from disk
         }
         public static BitmapSource SnapThumb;
+
+        // a made-up app icon: a rounded square in a colour from the name, with its first letter
+        static readonly Dictionary<string, ImageSource> fakeIcons = new Dictionary<string, ImageSource>();
+        static ImageSource FakeAppIcon(string app)
+        {
+            if (string.IsNullOrEmpty(app)) return null;
+            ImageSource s; if (fakeIcons.TryGetValue(app, out s)) return s;
+            var cols = new[] { Color.FromRgb(0x58, 0x65, 0xF2), Color.FromRgb(0x0E, 0x8E, 0xE9), Color.FromRgb(0xE8, 0x8A, 0x1A), Color.FromRgb(0x2E, 0xC4, 0xB6), Color.FromRgb(0x23, 0x9B, 0x56), Color.FromRgb(0xC4, 0x3E, 0x5C) };
+            var c = cols[Math.Abs(app.GetHashCode()) % cols.Length];
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen()) { dc.DrawRoundedRectangle(new SolidColorBrush(c), null, new Rect(0, 0, 32, 32), 7, 7); var ft = Img.Text(app.Substring(0, 1).ToUpperInvariant(), 19, Brushes.White, true); dc.DrawText(ft, new Point(16 - ft.Width / 2, 16 - ft.Height / 2)); }
+            var rtb = new RenderTargetBitmap(32, 32, 96, 96, PixelFormats.Pbgra32); rtb.Render(dv); rtb.Freeze();
+            fakeIcons[app] = rtb; return rtb;
+        }
+        // a made-up picture with an e-mail address, a phone number and an order number on it (for the quick redact snapshot)
+        static readonly string[] redactLines = { "Order confirmation", "Customer: anna.berg@example.com", "Phone: +46 70 123 45 67", "Order no. 4471 2093 8812", "Delivered 2026-11-28 at 14:30" };
+        static BitmapSource RedactPicture()
+        {
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xF4, 0xF2, 0xF8)), null, new Rect(0, 0, 900, 520));
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x6B, 0x4F, 0xBF)), null, new Rect(0, 0, 900, 64));
+                dc.DrawText(Img.Text("Hallow Shop", 24, Brushes.White, true), new Point(30, 16));
+                for (int i = 0; i < redactLines.Length; i++) dc.DrawText(Img.Text(redactLines[i], i == 0 ? 26 : 22, new SolidColorBrush(Color.FromRgb(0x22, 0x1C, 0x2C)), i == 0), new Point(40, 100 + i * 70));
+            }
+            var rtb = new RenderTargetBitmap(900, 520, 96, 96, PixelFormats.Pbgra32); rtb.Render(dv); return Img.Normalize(rtb, true);
+        }
+        // where those words are (measured the same way they were drawn), run through the real matcher
+        static List<RedactHit> RedactBoxes()
+        {
+            var lines = new List<OcrLineBox>();
+            for (int i = 1; i < redactLines.Length; i++)
+            {
+                var l = new OcrLineBox(); double x = 40, y = 100 + i * 70;
+                foreach (var w in redactLines[i].Split(' '))
+                {
+                    var ft = Img.Text(w, 22, Brushes.Black, false); var sp = Img.Text(" ", 22, Brushes.Black, false);
+                    l.Words.Add(new OcrWordBox { Text = w, Box = new Rect(x, y + 4, ft.WidthIncludingTrailingWhitespace, ft.Height - 8) }); x += ft.WidthIncludingTrailingWhitespace + sp.WidthIncludingTrailingWhitespace;
+                }
+                lines.Add(l);
+            }
+            var hits = Redactor.Find(lines, 900, 520);
+            if (hits.Count > 2) hits[2].On = false;   // one switched off, to show both looks
+            return hits;
+        }
 
         static void Demo(EditorWindow ed, string tool)
         {

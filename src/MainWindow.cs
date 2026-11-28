@@ -49,6 +49,8 @@ namespace HallowCapture
             act("Window", "Click a window to capture it whole", "window");
             act("Screen", "The screen the pointer is on", "screen");
             act("All screens", "Every monitor in one picture", "all");
+            act("Scrolling", "Pick a window or the part that scrolls - it scrolls down by itself and stitches one long picture (Esc stops)", "scroll");
+            act("Record", "Record a region to " + (c.S.RecordFormat == "gif" ? "GIF" : "MP4") + " - up to 60 seconds, no sound, never while a full-screen game runs", "record");
             act("Delayed", "Opens the region capture after " + c.S.Delay + " seconds - time to open a menu", "delayed");
             act("Text (OCR)", "Drag over text to copy it (Windows' own OCR)", "ocr");
             act("Colour", "Click any pixel to copy its #RRGGBB", "color");
@@ -102,14 +104,23 @@ namespace HallowCapture
             reset.Click += (o, e) => { s.SaveRoot = null; folder.Text = s.SaveFolderRoot; c.SettingsChanged(); noteFor(); };
             var fr = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
             fr.Children.Add(new TextBlock { Text = "Format", VerticalAlignment = VerticalAlignment.Center, Width = 110 });
-            var fmt = new ComboBox { Style = Ui.St("Combo"), Width = 170, ItemsSource = new[] { "PNG", "JPG (smaller files)" }, SelectedIndex = s.Format == "jpg" ? 1 : 0 };
-            fmt.SelectionChanged += (o, e) => { s.Format = fmt.SelectedIndex == 1 ? "jpg" : "png"; c.SettingsChanged(); };
+            // WebP only shows up when Windows has a WebP encoder (WIC) - most PCs only have the decoder
+            var fmts = Img.WebPAvailable ? new[] { "png", "jpg", "webp" } : new[] { "png", "jpg" };
+            var fmt = new ComboBox { Style = Ui.St("Combo"), Width = 170, ItemsSource = fmts.Select(f => f == "png" ? "PNG" : f == "jpg" ? "JPG (smaller files)" : "WebP (smallest)").ToList(), SelectedIndex = Math.Max(0, Array.IndexOf(fmts, s.Format)) };
+            fmt.SelectionChanged += (o, e) => { s.Format = fmts[Math.Max(0, fmt.SelectedIndex)]; c.SettingsChanged(); };
             fr.Children.Add(fmt);
             fr.Children.Add(new TextBlock { Text = "Delay", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24, 0, 10, 0) });
             var dl = new ComboBox { Style = Ui.St("Combo"), Width = 110, ItemsSource = new[] { "3 seconds", "5 seconds", "10 seconds" }, SelectedIndex = s.Delay == 3 ? 0 : s.Delay == 10 ? 2 : 1 };
             dl.SelectionChanged += (o, e) => { s.Delay = dl.SelectedIndex == 0 ? 3 : dl.SelectedIndex == 2 ? 10 : 5; c.SettingsChanged(); };
             fr.Children.Add(dl);
             sp.Children.Add(fr);
+            var rr = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+            rr.Children.Add(new TextBlock { Text = "Recordings", VerticalAlignment = VerticalAlignment.Center, Width = 110 });
+            var rf = new ComboBox { Style = Ui.St("Combo"), Width = 170, ItemsSource = new[] { "MP4 video", "GIF animation" }, SelectedIndex = s.RecordFormat == "gif" ? 1 : 0 };
+            rf.SelectionChanged += (o, e) => { s.RecordFormat = rf.SelectedIndex == 1 ? "gif" : "mp4"; c.SettingsChanged(); };
+            rr.Children.Add(rf);
+            rr.Children.Add(new TextBlock { Text = "Up to 60 s, no sound, saved next to your captures. MP4 uses Windows' own H.264 encoder (GIF if it's missing).", Foreground = Ui.Res("Muted"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), MaxWidth = 380 });
+            sp.Children.Add(rr);
             sp.Children.Add(Ui.Small("In a game that uses exclusive full screen, Windows gives screenshot tools a black picture - Hallow Clips' Ctrl+Alt+P takes screenshots inside games."));
             return Ui.Card(sp);
         }

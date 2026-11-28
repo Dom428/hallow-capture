@@ -15,7 +15,7 @@ using System.Windows.Shapes;
 
 namespace HallowCapture
 {
-    public enum OverlayMode { Region, Window, Color, Ocr }
+    public enum OverlayMode { Region, Window, Color, Ocr, Scroll, Record }
 
     public class OverlayResult
     {
@@ -190,6 +190,8 @@ namespace HallowCapture
             ht.Text = o.Mode == OverlayMode.Window ? "Click a window to capture it   ·   Esc cancels"
                 : o.Mode == OverlayMode.Color ? "Click to copy a colour   ·   arrows move one pixel   ·   Esc cancels"
                 : o.Mode == OverlayMode.Ocr ? "Drag over the text to copy it   ·   Esc cancels"
+                : o.Mode == OverlayMode.Scroll ? "Scrolling capture: drag over the part that scrolls, or click a window   ·   Esc cancels"
+                : o.Mode == OverlayMode.Record ? "Record: drag a region, click a window or Enter for this screen   ·   Esc cancels"
                 : "Drag to capture a region   ·   click a window   ·   Enter: this screen   ·   C copies the colour   ·   Esc cancels";
             hint.Child = ht; hint.Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x16, 0x12, 0x1C)); hint.BorderBrush = new SolidColorBrush(accent); hint.BorderThickness = new Thickness(1);
             hint.Visibility = mon.Primary ? Visibility.Visible : Visibility.Collapsed;
@@ -202,6 +204,8 @@ namespace HallowCapture
             MouseMove += (s, e) => o.PointerMoved();
             PreviewKeyDown += (s, e) => { o.Key(e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers); e.Handled = true; };
             Deactivated += (s, e) => { };
+            // per-monitor DPI: if Windows resizes us for this monitor's scale, put the window back on the monitor's exact pixels
+            DpiChanged += (s, e) => Dispatcher.BeginInvoke(new Action(() => { if (IsVisible) { WinFlags.PlacePx(this, Mon.Bounds, true); o.Refresh(); } }));
         }
         // one WPF unit per screen pixel? (WPF here uses the system DPI; the window is sized in real pixels)
         double Scale { get { return ActualWidth > 0 && Mon.Bounds.W > 0 ? ActualWidth / Mon.Bounds.W : 1; } }
@@ -211,6 +215,7 @@ namespace HallowCapture
             Show();
             var h = new WindowInteropHelper(this).Handle;
             Native.SetWindowPos(h, new IntPtr(-1), Mon.Bounds.X, Mon.Bounds.Y, Mon.Bounds.W, Mon.Bounds.H, 0x0040);   // HWND_TOPMOST, SWP_SHOWWINDOW
+            Native.SetWindowPos(h, new IntPtr(-1), Mon.Bounds.X, Mon.Bounds.Y, Mon.Bounds.W, Mon.Bounds.H, 0x0040);   // again: the first move may have changed the DPI
             UpdateLayout();
         }
 

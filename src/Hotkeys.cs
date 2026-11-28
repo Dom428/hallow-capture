@@ -90,12 +90,13 @@ namespace HallowCapture
 
     public static class Hotkeys
     {
-        public static readonly string[] Actions = { "region", "window", "screen", "color", "ocr", "delayed", "history" };
+        public static readonly string[] Actions = { "region", "window", "screen", "scroll", "record", "color", "ocr", "delayed", "history" };
         public static string Label(string action)
         {
             switch (action)
             {
                 case "region": return "Capture a region"; case "window": return "Capture a window"; case "screen": return "Capture the screen";
+                case "scroll": return "Scrolling capture"; case "record": return "Record a region (again: stop)";
                 case "color": return "Pick a colour"; case "ocr": return "Copy text from a region (OCR)"; case "delayed": return "Delayed capture"; case "history": return "Clipboard history";
             }
             return action;
@@ -126,7 +127,7 @@ namespace HallowCapture
                 { "region", printScreenOpensSnipping ? "Ctrl+PrtSc" : "PrtSc" },
                 { "window", "Ctrl+Shift+PrtSc" },
                 { "screen", "Ctrl+Alt+PrtSc" },
-                { "color", "" }, { "ocr", "" }, { "delayed", "" },
+                { "color", "" }, { "ocr", "" }, { "delayed", "" }, { "scroll", "" }, { "record", "" },
                 { "history", "Ctrl+Alt+V" },
             };
         }

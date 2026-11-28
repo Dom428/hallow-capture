@@ -1,16 +1,29 @@
-HALLOW CAPTURE - screenshots and a private clipboard history for Windows 11
+HALLOW CAPTURE 1.1 - screenshots, short recordings and a private clipboard history for Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+NEW IN 1.1
+- Scrolling capture: pick a window (or the part that scrolls) - it scrolls down by itself and stitches one long picture.
+  Esc stops it. Some apps block synthetic scrolling - then you get the visible part and a note saying so.
+- Record a region to MP4 or GIF: up to 60 seconds, no sound, with a small Stop button (not in the video). MP4 uses Windows'
+  own video encoder; if your Windows doesn't have it, you get a GIF. Never records while a full-screen game is running.
+- Sharp on every monitor: the editor, card and clipboard popup follow each monitor's scale (per-monitor DPI).
+- Editor > "Hide e-mails / numbers": finds e-mail addresses, phone numbers and long numbers with Windows' OCR (on this PC),
+  shows them pixelated first - click a box to keep it visible - then Apply.
+- Clipboard history: the icon of the app each copy came from and the time, repeated copies grouped with a count,
+  Ctrl+Enter pastes a picture as a file, Ctrl+1 ... Ctrl+9 paste the first nine at once.
+- WebP saving appears in Settings only if Windows has a WebP encoder installed.
+
 HOTKEYS (change them in Hallow Capture > Hotkeys)
   Capture a region      Ctrl+PrtSc        (just PrtSc when Windows' "Use the Print screen key to open screen capture" is off)
   Capture a window      Ctrl+Shift+PrtSc
   Capture the screen    Ctrl+Alt+PrtSc
   Clipboard history     Ctrl+Alt+V
-  Colour picker, OCR and delayed capture have no key until you give them one (they're in the tray menu and the window).
+  Scrolling capture, recording (the same key stops it), colour picker, OCR and delayed capture have no key until you give
+  them one (they're in the tray menu and the window).
   Win+Shift+S and Win+V stay Windows' own. To use PrtSc on its own: Windows Settings > Accessibility > Keyboard >
   turn off "Use the Print screen key to open screen capture" (Hallow Capture never changes that for you).
 
@@ -19,20 +32,28 @@ SCREENSHOTS
   their position and colour; C copies the colour; arrows move one pixel; click (without dragging) takes the window under it.
 - Window: click a window - it's captured on its own, without its shadow and with Windows 11's rounded corners.
 - Screen / all screens, and a delayed capture (3, 5 or 10 seconds) for menus and tooltips.
+- Scrolling: one long picture of a page or a list (see above). The card lets you scroll through it.
 - After a capture: copied to the clipboard and saved (both on by default) to %USERPROFILE%\Hallow Captures\<year-month>.
   A card shows bottom-right: Copy, Save, Edit, Pin, OCR (copy the text in it), Delete (Recycle Bin).
 - Editor: crop, arrow, rectangle, highlighter, text, numbered steps, blur and pixelate (permanent in the saved picture),
-  undo / redo. Save replaces the capture file, so hidden parts are gone from it too.
+  hide e-mails / numbers, undo / redo. Save replaces the capture file, so hidden parts are gone from it too.
 - Pin: the picture stays on top - drag it, scroll to zoom, Esc closes.
 - Games: no overlay or card ever opens over a full-screen game (it would take focus). A region or window key takes that screen
   quietly instead. In exclusive full screen Windows may give a black picture - Hallow Clips' Ctrl+Alt+P works inside games.
 
+RECORDINGS
+- Record (window or tray menu, or your key): drag a region, click a window or press Enter for the screen. A red frame shows
+  what's recorded; Stop (or the key again) saves it as "Recording <date time>.mp4" (or .gif - Settings) next to your captures.
+  A card offers Play, Show in folder, Copy file and Delete. Up to 60 seconds, no sound.
+
 CLIPBOARD HISTORY (Ctrl+Alt+V)
 - Text (with its formatting), pictures and files, newest first. Type to search, arrows to move, Enter pastes into the window
-  you were in, Shift+Enter pastes plain text, Ctrl+P pins, Delete removes. Clear all asks first (pinned items stay).
+  you were in, Shift+Enter pastes plain text, Ctrl+Enter pastes a picture as a file, Ctrl+1..9 paste a row at once,
+  Ctrl+P pins, Delete removes, right-click for the same. Clear all asks first (pinned items stay).
 - Private: encrypted for your Windows account (DPAPI), never synced, never sent anywhere. Copies from password managers
   (Hallow Keys, Hallow Authenticator, NordPass, KeePass, Bitwarden, 1Password and more) and anything an app marks private
   are never kept. Pause it any time. Things that look like passwords or one-time codes are forgotten after a minute.
+  "Paste as file" pictures are put in your temp folder and deleted after a day.
 - Up to 200 items for 30 days by default (Settings).
 
 SAVING TO DOCUMENTS OR PICTURES?

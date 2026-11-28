@@ -43,7 +43,7 @@ namespace HallowCapture
             if (!open) return null;
             try
             {
-                try { s.Owner = Native.ProcessName(GetClipboardOwner()); if (s.Owner != null) s.Owner = s.Owner.ToLowerInvariant(); } catch { }
+                try { var ow = GetClipboardOwner(); s.Owner = Native.ProcessName(ow); if (s.Owner != null) { s.Owner = s.Owner.ToLowerInvariant(); s.OwnerPath = Native.ProcessPath(ow); } } catch { }
                 uint f = 0;
                 while ((f = EnumClipboardFormats(f)) != 0)
                 {
@@ -112,6 +112,7 @@ namespace HallowCapture
             return Set(d);
         }
         public bool SetText(string text) { var d = new DataObject(); d.SetText(text ?? "", TextDataFormat.UnicodeText); return Set(d); }
+        public bool SetFiles(List<string> files) { var d = new DataObject(); var sc = new StringCollection(); sc.AddRange(files.ToArray()); d.SetFileDropList(sc); return Set(d); }
     }
 
     public class ClipListener : IDisposable

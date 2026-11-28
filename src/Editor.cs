@@ -59,6 +59,13 @@ namespace HallowCapture
             return o;
         }
         public static int BlockFor(int w, int h) { return Math.Max(10, Math.Min(w, h) / 50); }
+        // quick redact: several rectangles at once, each with a block size that suits its height (text stays unreadable)
+        public static byte[] PixelateMany(byte[] px, int w, int h, IEnumerable<PxRect> rects)
+        {
+            var o = px;
+            foreach (var r in rects) o = Pixelate(o, w, h, r, Math.Max(6, Math.Min(BlockFor(w, h), r.H / 2)));
+            return o == px ? Copy(px) : o;
+        }
     }
 
     public class Annot
@@ -132,6 +139,11 @@ namespace HallowCapture
         public void Add(Annot a) { a.Size = SizeFactor; var l = new List<Annot>(Cur.Annots); l.Add(a); Push(With(Cur.Px, Cur.W, Cur.H, l)); }
         public void Pixelate(PxRect r) { if (r.Intersect(new PxRect(0, 0, Cur.W, Cur.H)).IsEmpty) return; Push(With(EditOps.Pixelate(Cur.Px, Cur.W, Cur.H, r, EditOps.BlockFor(Cur.W, Cur.H)), Cur.W, Cur.H, new List<Annot>(Cur.Annots))); }
         public void Blur(PxRect r) { if (r.Intersect(new PxRect(0, 0, Cur.W, Cur.H)).IsEmpty) return; Push(With(EditOps.Blur(Cur.Px, Cur.W, Cur.H, r, EditOps.BlockFor(Cur.W, Cur.H) + 4), Cur.W, Cur.H, new List<Annot>(Cur.Annots))); }
+        public void PixelateMany(List<PxRect> rects)
+        {
+            var inside = rects.Where(r => !r.Intersect(new PxRect(0, 0, Cur.W, Cur.H)).IsEmpty).ToList(); if (inside.Count == 0) return;
+            Push(With(EditOps.PixelateMany(Cur.Px, Cur.W, Cur.H, inside), Cur.W, Cur.H, new List<Annot>(Cur.Annots)));
+        }
         public void Crop(PxRect r)
         {
             var c = r.Intersect(new PxRect(0, 0, Cur.W, Cur.H)); if (c.W < 2 || c.H < 2) return;
@@ -196,12 +208,21 @@ namespace HallowCapture
             surface.Children.Add(baseImg); surface.Children.Add(marksImg); surface.Children.Add(live);
             surface.Background = Brushes.Transparent; surface.Cursor = Cursors.Cross; surface.ClipToBounds = true;
             view.Child = surface;
-            var stage = new Border { Background = Pal.B("#1A1522"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Margin = new Thickness(14, 4, 14, 0), Padding = new Thickness(12), Child = view };
+            redactBar = RedactBar(); DockPanel.SetDock(redactBar, Dock.Top); root.Children.Add(redactBar);
+            UIElement stageChild = view;
+            if (Doc.Cur.H > Doc.Cur.W * 2.2)
+            {
+                // a long (scrolling) capture: fit the width and scroll down it
+                var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = view };
+                sv.SizeChanged += (s, e) => view.Width = Math.Max(50, Math.Min(Doc.Cur.W, sv.ViewportWidth > 0 ? sv.ViewportWidth : sv.ActualWidth - 20));
+                stageChild = sv; Tall = true;
+            }
+            var stage = new Border { Background = Pal.B("#1A1522"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Margin = new Thickness(14, 4, 14, 0), Padding = new Thickness(12), Child = stageChild };
             root.Children.Add(stage);
             Content = root;
             surface.MouseLeftButtonDown += Down; surface.MouseMove += Move; surface.MouseLeftButtonUp += Up;
             PreviewKeyDown += Keys;
-            Doc.Changed += Redraw;
+            Doc.Changed += () => { if (redact != null) EndRedact(); else Redraw(); };
             SetTool("arrow"); Redraw();
         }
 
@@ -226,7 +247,9 @@ namespace HallowCapture
             redoBtn = Ui.IconBtn("Redo", "Redo (Ctrl+Y)", () => Doc.Redo()); left.Children.Add(redoBtn);
             DockPanel.SetDock(left, Dock.Left); bar.Children.Add(left);
             var right = new StackPanel { Orientation = Orientation.Horizontal };
-            var pin = Ui.IconBtn("Pin", "Pin on top of everything", () => { if (PinOut != null) PinOut(Doc.Render()); }); pin.Margin = new Thickness(0, 0, 4, 0); right.Children.Add(pin);
+            var hide = Ui.Btn("Hide e-mails / numbers", "Finds e-mail addresses, phone numbers and long numbers with Windows' OCR (on this PC) and shows them before pixelating", StartRedact);
+            hide.Margin = new Thickness(0, 0, 8, 0); right.Children.Add(hide);
+            var pin =Ui.IconBtn("Pin", "Pin on top of everything", () => { if (PinOut != null) PinOut(Doc.Render()); }); pin.Margin = new Thickness(0, 0, 4, 0); right.Children.Add(pin);
             var copy = Ui.Btn("Copy", "Copy the edited picture (Ctrl+C)", DoCopy); copy.Margin = new Thickness(0, 0, 4, 0); right.Children.Add(copy);
             var saveAs = Ui.IconBtn("Save as...", "Save a copy somewhere else", () => DoSave(true)); saveAs.Margin = new Thickness(0, 0, 4, 0); right.Children.Add(saveAs);
             var save = new Button { Content = "Save", Style = Ui.St("Accent"), ToolTip = "Save (Ctrl+S) - replaces the capture file, so hidden parts are gone from it too" }; save.Click += (s, e) => DoSave(false); right.Children.Add(save);
@@ -257,8 +280,76 @@ namespace HallowCapture
         }
 
         Point Pos(MouseEventArgs e) { var p = e.GetPosition(surface); return new Point(Math.Max(0, Math.Min(Doc.Cur.W, p.X)), Math.Max(0, Math.Min(Doc.Cur.H, p.Y))); }
+        // ---- quick redact: OCR -> matches -> preview (pixelated, each box can be switched off) -> Apply
+        public bool Tall;
+        public Func<BitmapSource, List<OcrLineBox>> ReadLines = Ocr.ReadLines;
+        List<RedactHit> redact; readonly List<UIElement> redactMarks = new List<UIElement>(); Border redactBar; TextBlock redactText;
+        Border RedactBar()
+        {
+            var dp = new DockPanel();
+            var apply = new Button { Content = "Apply", Style = Ui.St("Accent"), ToolTip = "Pixelate the marked parts (Enter) - permanent in the saved picture", Margin = new Thickness(8, 0, 0, 0) }; apply.Click += (s, e) => ApplyRedact();
+            var cancel = Ui.Btn("Cancel", "Leave the picture as it was (Esc)", EndRedact); cancel.Margin = new Thickness(8, 0, 0, 0);
+            DockPanel.SetDock(apply, Dock.Right); DockPanel.SetDock(cancel, Dock.Right); dp.Children.Add(apply); dp.Children.Add(cancel);
+            var ic = Icons.Make("user-secret", 15, Accent.Brush); ic.Margin = new Thickness(0, 0, 10, 0); ic.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(ic, Dock.Left); dp.Children.Add(ic);
+            redactText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap }; dp.Children.Add(redactText);
+            return new Border { Child = dp, Background = Ui.Res("Panel"), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 8, 10, 8), Margin = new Thickness(14, 0, 14, 8), Visibility = Visibility.Collapsed };
+        }
+        void StartRedact()
+        {
+            if (redact != null) return; CommitText();
+            status.Text = "Looking for e-mail addresses and numbers (Windows' OCR, on this PC)...";
+            var pic = Doc.Render(); var read = ReadLines;
+            new System.Threading.Thread(() =>
+            {
+                List<OcrLineBox> lines = null; string err = null;
+                try { lines = read(pic); } catch (Exception e) { err = e.Message; }
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (err != null) { status.Text = "Couldn't read the text: " + err; return; }
+                    ShowRedact(Redactor.Find(lines, Doc.Cur.W, Doc.Cur.H));
+                }));
+            }) { IsBackground = true, Name = "redact-ocr" }.Start();
+        }
+        public void ShowRedact(List<RedactHit> hits)
+        {
+            if (hits == null || hits.Count == 0) { status.Text = "No e-mail addresses, phone numbers or long numbers found."; return; }
+            redact = hits; redactBar.Visibility = Visibility.Visible; RedrawRedact();
+        }
+        void RedrawRedact()
+        {
+            foreach (var m in redactMarks) live.Children.Remove(m); redactMarks.Clear();
+            if (redact == null) return;
+            var on = redact.Where(h => h.On).ToList();
+            baseImg.Source = Img.Make(Doc.Cur.W, Doc.Cur.H, EditOps.PixelateMany(Doc.Cur.Px, Doc.Cur.W, Doc.Cur.H, on.Select(h => h.Box)));
+            double t = Math.Max(1.5, Annot.Thick(Doc.SizeFactor) / 2);
+            foreach (var h in redact)
+            {
+                var hit = h;
+                var r = new Rectangle { Width = h.Box.W, Height = h.Box.H, Stroke = h.On ? Accent.Brush : Ui.Res("Muted"), StrokeThickness = t, StrokeDashArray = new DoubleCollection { 3, 2 }, Fill = new SolidColorBrush(Color.FromArgb(h.On ? (byte)0x18 : (byte)0x01, 0x80, 0x80, 0x80)), Cursor = Cursors.Hand, ToolTip = (h.On ? "Will be pixelated" : "Stays visible") + " (" + h.Kind + ") - click to change" };
+                r.MouseLeftButtonDown += (s, e) => { e.Handled = true; hit.On = !hit.On; RedrawRedact(); };
+                Canvas.SetLeft(r, h.Box.X); Canvas.SetTop(r, h.Box.Y); live.Children.Add(r); redactMarks.Add(r);
+            }
+            redactText.Text = on.Count == 0 ? "Nothing marked - click a box to hide it again, or Cancel."
+                : "Found " + Redactor.Describe(redact) + ". Pixelating " + (on.Count == redact.Count ? "all of them" : on.Count + " of them") + " - click a box to leave it visible.";
+        }
+        void ApplyRedact()
+        {
+            if (redact == null) return;
+            var rects = redact.Where(h => h.On).Select(h => h.Box).ToList(); var what = Redactor.Describe(redact.Where(h => h.On));
+            EndRedact();
+            if (rects.Count > 0) { Doc.PixelateMany(rects); status.Text = "Pixelated " + what + " - Save to make it permanent in the file (Ctrl+Z undoes)."; }
+        }
+        void EndRedact()
+        {
+            if (redact == null) return;
+            redact = null; foreach (var m in redactMarks) live.Children.Remove(m); redactMarks.Clear();
+            redactBar.Visibility = Visibility.Collapsed; Redraw();
+        }
+        public bool Redacting { get { return redact != null; } }
+
         void Down(object s, MouseButtonEventArgs e)
         {
+            if (redact != null) return;
             if (typing != null) { CommitText(); return; }
             start = Pos(e); down = true; surface.CaptureMouse();
             if (tool == "step") { down = false; surface.ReleaseMouseCapture(); Doc.Add(new Annot { Kind = "step", Color = color, X1 = start.X, Y1 = start.Y, Number = Doc.NextStep }); return; }
@@ -331,6 +422,12 @@ namespace HallowCapture
         void Keys(object s, KeyEventArgs e)
         {
             if (typing != null && typing.IsKeyboardFocused) return;
+            if (redact != null)
+            {
+                if (e.Key == Key.Escape) { EndRedact(); e.Handled = true; }
+                else if (e.Key == Key.Enter) { ApplyRedact(); e.Handled = true; }
+                return;
+            }
             var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
             if (ctrl && e.Key == Key.Z) { Doc.Undo(); e.Handled = true; return; }
             if (ctrl && (e.Key == Key.Y || (e.Key == Key.Z && (Keyboard.Modifiers & ModifierKeys.Shift) != 0))) { Doc.Redo(); e.Handled = true; return; }
@@ -348,7 +445,7 @@ namespace HallowCapture
             var path = asNew ? null : FilePath ?? (NewPath != null ? NewPath() : null);
             if (path == null)
             {
-                var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "PNG picture|*.png|JPG picture|*.jpg", FileName = System.IO.Path.GetFileName(FilePath ?? (NewPath != null ? NewPath() : "Capture.png")), InitialDirectory = FilePath != null ? System.IO.Path.GetDirectoryName(FilePath) : null };
+                var dlg = new Microsoft.Win32.SaveFileDialog { Filter = Naming.SaveFilter, FileName = System.IO.Path.GetFileName(FilePath ?? (NewPath != null ? NewPath() : "Capture.png")), InitialDirectory = FilePath != null ? System.IO.Path.GetDirectoryName(FilePath) : null };
                 if (dlg.ShowDialog(this) != true) return; path = dlg.FileName;
             }
             var err = SaveTo == null ? "Saving isn't available." : SaveTo(Doc.Render(), path);

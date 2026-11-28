@@ -9,6 +9,7 @@ Get-Process HallowCapture -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 600
 $data = Join-Path $env:APPDATA 'HallowCapture'
 Remove-Item (Join-Path $data 'history') -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path ([IO.Path]::GetTempPath()) 'Hallow Capture paste') -Recurse -Force -ErrorAction SilentlyContinue   # "paste as file" pictures
 Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'HallowCapture' -ErrorAction SilentlyContinue
 foreach ($dir in [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')) { Remove-Item (Join-Path $dir 'Hallow Capture.lnk') -ErrorAction SilentlyContinue }
 Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HallowCapture' -Recurse -ErrorAction SilentlyContinue

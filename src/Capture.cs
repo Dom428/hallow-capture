@@ -98,6 +98,28 @@ namespace HallowCapture
             try { uint pid; GetWindowThreadProcessId(h, out pid); if (pid == 0) return null; using (var p = Process.GetProcessById((int)pid)) return p.ProcessName; } catch { return null; }
         }
         public static int ProcessId(IntPtr h) { uint pid; GetWindowThreadProcessId(h, out pid); return (int)pid; }
+        [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr p, int flags, StringBuilder sb, ref int size);
+        // the exe of the window's process (PROCESS_QUERY_LIMITED_INFORMATION - works for most processes, not protected ones)
+        public static string ProcessPath(IntPtr h)
+        {
+            uint pid; GetWindowThreadProcessId(h, out pid); if (pid == 0) return null;
+            var p = OpenProcess(0x1000, false, pid); if (p == IntPtr.Zero) return null;
+            try { var sb = new StringBuilder(1024); int n = sb.Capacity; return QueryFullProcessImageName(p, 0, sb, ref n) ? sb.ToString() : null; }
+            finally { CloseHandle(p); }
+        }
+        [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, int flags);
+        // the work area (pixels) and scale of the monitor at a point
+        public static MonitorInfo MonitorAtPoint(int x, int y)
+        {
+            var hm = MonitorFromPoint(new POINT { X = x, Y = y }, 2);   // MONITOR_DEFAULTTONEAREST
+            var mi = new MONITORINFOEX { cbSize = Marshal.SizeOf(typeof(MONITORINFOEX)) };
+            if (!GetMonitorInfo(hm, ref mi)) return new MonitorInfo { Bounds = new PxRect(0, 0, 1920, 1080), Work = new PxRect(0, 0, 1920, 1040), Scale = 1 };
+            uint dx = 96, dy = 96; try { GetDpiForMonitor(hm, 0, out dx, out dy); } catch { }
+            return new MonitorInfo { Bounds = mi.rcMonitor.Px, Work = mi.rcWork.Px, Primary = (mi.dwFlags & 1) != 0, Scale = dx / 96.0, Name = mi.szDevice };
+        }
     }
 
     // ---- games: Windows says a full-screen app or game is in front (busy, Direct3D full screen, presentation) - like Hub and Guard
@@ -305,8 +327,31 @@ namespace HallowCapture
                 var rtb = new RenderTargetBitmap(b.PixelWidth, b.PixelHeight, 96, 96, PixelFormats.Pbgra32); rtb.Render(dv);
                 enc = new JpegBitmapEncoder { QualityLevel = quality }; enc.Frames.Add(BitmapFrame.Create(rtb));
             }
+            else if (format == "webp" && WebPAvailable) { enc = BitmapEncoder.Create(WebPContainer); enc.Frames.Add(BitmapFrame.Create(b)); }
             else { enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(b)); }
             using (var ms = new MemoryStream()) { enc.Save(ms); return ms.ToArray(); }
+        }
+        // WebP is only offered when Windows has a WebP *encoder* (WIC finds one for the WebP container) - Windows itself ships only a
+        // decoder, so on most PCs it isn't there and the option simply doesn't show
+        public static readonly Guid WebPContainer = new Guid("e094b0e2-67f2-45b3-b0ea-115337ca7cf3");
+        static bool? webp;
+        public static bool WebPAvailable
+        {
+            get
+            {
+                if (!webp.HasValue)
+                {
+                    // asking WIC for the WebP container's encoder: WPF hands back a wrapper even when none is installed, so a 2 x 2
+                    // picture is really encoded - only a real encoder gets through that
+                    try
+                    {
+                        var e = BitmapEncoder.Create(WebPContainer); e.Frames.Add(BitmapFrame.Create(Make(2, 2, new byte[16])));
+                        using (var ms = new MemoryStream()) { e.Save(ms); var b = ms.ToArray(); webp = b.Length > 12 && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P'; }
+                    }
+                    catch { webp = false; }
+                }
+                return webp.Value;
+            }
         }
         public static BitmapSource Decode(byte[] data)
         {

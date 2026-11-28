@@ -17,7 +17,7 @@ using System.Windows.Threading;
 
 namespace HallowCapture.Tests
 {
-    public static class Run
+    public static partial class Run
     {
         static int pass, fail;
         static void Ok(bool c, string name) { if (c) { pass++; Console.WriteLine("ok   " + name); } else { fail++; Console.WriteLine("FAIL " + name); } }
@@ -32,7 +32,9 @@ namespace HallowCapture.Tests
             Directory.CreateDirectory(Dir);
             try
             {
-                Privacy(); Secrets(); Store(); History(); Editor(); HotkeyDefaults(); Names(); Bitmaps(); Overlay(); Theme(); WindowCapture(); OcrTest(); StatusNoLeak(); Pipe();
+                Privacy(); Secrets(); Store(); History(); Editor(); HotkeyDefaults(); Names(); Bitmaps(); Overlay(); Theme(); WindowCapture(); OcrTest(); StatusNoLeak();
+                New11();   // tests\CaptureTests11.cs
+                Pipe();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Cleanup();
@@ -375,12 +377,14 @@ namespace HallowCapture.Tests
                 Ok((Family.Send("Capture", "invoke nope", 3000) ?? "").StartsWith("error "), "pipe: unknown menu item is an error");
                 Ok((Family.Send("Capture", "frobnicate", 3000) ?? "") == "error unknown command", "pipe: unknown command");
                 var note = Path.Combine(Dir, "notice.log"); Ok(!File.Exists(note) || !File.ReadAllText(note).Contains("PIPE-SECRET"), "notices never show clipboard text");
+                Pipe11();   // 1.1: scrolling capture and recording through the pipe (test mode: a made-up page / screen)
                 Ok(Family.Send("Capture", "quit", 3000) == "ok", "pipe: quit");
                 Ok(p.WaitForExit(8000), "the test copy exits after quit");
-                // the region / window test captures (made-up screen) go too
+                // the region / window / scrolling test captures (made-up screen) go too
                 files = Directory.GetFiles(Path.Combine(Dir, "Hallow Captures"), "Capture *.png", SearchOption.AllDirectories);
-                Ok(files.Length == 3, "region and window captures were saved in the test folder too");
+                Ok(files.Length == 4, "region, window and scrolling captures were saved in the test folder too");
                 made.AddRange(files);
+                made.AddRange(Directory.GetFiles(Path.Combine(Dir, "Hallow Captures"), "Recording *.*", SearchOption.AllDirectories));
             }
             finally { if (!p.HasExited) { try { p.Kill(); } catch { } Console.WriteLine("note: test copy had to be stopped"); } }
         }
@@ -389,13 +393,15 @@ namespace HallowCapture.Tests
         static void Cleanup()
         {
             foreach (var f in made.Distinct()) try { if (File.Exists(f)) File.Delete(f); } catch { }
-            foreach (var sub in new[] { "store1", "store2", "store3", "store4", "store5", "hist", "history" })
+            foreach (var sub in new[] { "store1", "store2", "store3", "store4", "store5", "store6", "store7", "hist", "history" })
             {
                 var d = Path.Combine(Dir, sub); if (!Directory.Exists(d)) continue;
                 foreach (var f in Directory.GetFiles(d, "*.bin").Concat(Directory.GetFiles(d, "*.tmp"))) try { File.Delete(f); } catch { }
                 try { Directory.Delete(d, false); } catch { }
             }
             foreach (var f in new[] { "settings.json", "settings.json.tmp", "status.json", "status.json.tmp", "notice.log" }) try { var p = Path.Combine(Dir, f); if (File.Exists(p)) File.Delete(p); } catch { }
+            var paste = Path.Combine(Dir, "paste");   // "paste as file" pictures
+            if (Directory.Exists(paste)) { foreach (var f in Directory.GetFiles(paste, "Picture *.png")) try { File.Delete(f); } catch { } try { Directory.Delete(paste, false); } catch { } }
             var caps = Path.Combine(Dir, "Hallow Captures");
             if (Directory.Exists(caps)) { foreach (var d in Directory.GetDirectories(caps)) try { Directory.Delete(d, false); } catch { } try { Directory.Delete(caps, false); } catch { } }
             try { Directory.Delete(Dir, false); Console.WriteLine("test folder removed"); } catch { Console.WriteLine("note: test folder not empty, left at " + Dir); }

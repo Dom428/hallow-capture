@@ -27,6 +27,8 @@ namespace HallowCapture
             { "Favourite", "star" }, { "Pause history", "pause" }, { "Resume history", "play" }, { "Clear all...", "broom" }, { "Reset", "rotate-left" },
             { "Check for updates", "arrows-rotate" }, { "Updating...", "spinner" }, { "Show details", "eye" }, { "Crash reports", "folder-open" },
             { "Open Windows keyboard settings", "arrow-up-right-from-square" }, { "Open Hallow Guard", "shield-halved" }, { "Quit", "power-off" },
+            { "Scrolling", "arrows-up-down" }, { "Record", "video" }, { "Stop", "circle-stop" }, { "Play", "film" }, { "Show in folder", "folder-open" },
+            { "Hide e-mails / numbers", "user-secret" }, { "Paste as file", "file-export" }, { "Copy file", "copy" },
         };
         static readonly string[][] Prefixes = { new[] { "Update", "download" } };
         public static string ForLabel(string label)

@@ -20,6 +20,8 @@ namespace HallowCapture
         public static bool TestMode { get { return TestDir != null; } }
         public static string Dir { get { return TestDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HallowCapture"); } }
         public static string HistoryDir { get { return Path.Combine(Dir, "history"); } }
+        // "paste as file" pictures from the history (deleted after a day)
+        public static string PasteDir { get { return TestDir != null ? Path.Combine(TestDir, "paste") : Path.Combine(Path.GetTempPath(), "Hallow Capture paste"); } }
         // the default save root: %USERPROFILE%\Hallow Captures (not Documents / Pictures - Controlled folder access guards those)
         public static string DefaultSaveRoot { get { return TestDir != null ? Path.Combine(TestDir, "Hallow Captures") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Hallow Captures"); } }
     }
@@ -35,7 +37,8 @@ namespace HallowCapture
         [DataMember] public bool AutoSave = true;
         [DataMember] public bool ShowCard = true;
         [DataMember] public string SaveRoot;            // null = Paths.DefaultSaveRoot; files go in <root>\yyyy-MM
-        [DataMember] public string Format = "png";      // png | jpg
+        [DataMember] public string Format = "png";      // png | jpg | webp (only when Windows has a WebP encoder)
+        [DataMember] public string RecordFormat = "mp4";   // mp4 | gif (mp4 falls back to gif when Windows can't write it)
         [DataMember] public int JpgQuality = 90;
         [DataMember] public int Delay = 5;              // seconds for "Delayed" (3, 5 or 10)
         // ---- hotkeys: "" = none, null = the default for this PC (see Hotkeys.Defaults)
@@ -56,7 +59,7 @@ namespace HallowCapture
         [DataMember] public string CountDay;            // captures today (a count only)
         [DataMember] public int CountToday;
 
-        [OnDeserializing] void Defaults(StreamingContext c) { AutoCopy = true; AutoSave = true; ShowCard = true; Format = "png"; JpgQuality = 90; Delay = 5; HistoryOn = true; MaxItems = 200; MaxDays = 30; ForgetSecrets = true; UseHallowIcon = true; UseHallowAccent = true; Look = HallowCapture.Look.Follow; }
+        [OnDeserializing] void Defaults(StreamingContext c) { AutoCopy = true; AutoSave = true; ShowCard = true; Format = "png"; RecordFormat = "mp4"; JpgQuality = 90; Delay = 5; HistoryOn = true; MaxItems = 200; MaxDays = 30; ForgetSecrets = true; UseHallowIcon = true; UseHallowAccent = true; Look = HallowCapture.Look.Follow; }
 
         public string SaveFolderRoot { get { return string.IsNullOrWhiteSpace(SaveRoot) ? Paths.DefaultSaveRoot : SaveRoot; } }
         public string Key(string action) { string v; if (Keys != null && Keys.TryGetValue(action, out v) && v != null) return v; return null; }
@@ -64,7 +67,8 @@ namespace HallowCapture
         public void Fix()
         {
             if (Keys == null) Keys = new Dictionary<string, string>();
-            if (Format != "jpg") Format = "png";
+            if (Format != "jpg" && !(Format == "webp" && Img.WebPAvailable)) Format = "png";
+            if (RecordFormat != "gif") RecordFormat = "mp4";
             if (JpgQuality < 50 || JpgQuality > 100) JpgQuality = 90;
             if (Delay != 3 && Delay != 10) Delay = 5;
             if (MaxItems < 10) MaxItems = 10; if (MaxItems > 2000) MaxItems = 2000;
@@ -116,10 +120,17 @@ namespace HallowCapture
     public static class Naming
     {
         public static string Folder(string root, DateTime t) { return Path.Combine(root, t.ToString("yyyy-MM", CultureInfo.InvariantCulture)); }
-        public static string FileName(DateTime t, string ext) { return "Capture " + t.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture) + "." + (ext == "jpg" ? "jpg" : "png"); }
-        public static string Unique(string root, DateTime t, string ext, Func<string, bool> exists)
+        public static string SaveFilter { get { return "PNG picture|*.png|JPG picture|*.jpg" + (Img.WebPAvailable ? "|WebP picture|*.webp" : ""); } }
+        public static string FileName(DateTime t, string ext) { return FileName("Capture", t, ext); }
+        public static string FileName(string stem, DateTime t, string ext)
         {
-            var dir = Folder(root, t); var name = FileName(t, ext); var path = Path.Combine(dir, name);
+            var e = ext == "jpg" || ext == "webp" || ext == "mp4" || ext == "gif" ? ext : "png";
+            return stem + " " + t.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture) + "." + e;
+        }
+        public static string Unique(string root, DateTime t, string ext, Func<string, bool> exists) { return Unique("Capture", root, t, ext, exists); }
+        public static string Unique(string prefix, string root, DateTime t, string ext, Func<string, bool> exists)
+        {
+            var dir = Folder(root, t); var name = FileName(prefix, t, ext); var path = Path.Combine(dir, name);
             if (!exists(path)) return path;
             var stem = Path.GetFileNameWithoutExtension(name); var e = Path.GetExtension(name);
             for (int i = 2; i < 1000; i++) { var p = Path.Combine(dir, stem + " (" + i + ")" + e); if (!exists(p)) return p; }

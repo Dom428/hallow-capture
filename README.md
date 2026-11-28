@@ -3,6 +3,32 @@
 A better screenshot tool and a private clipboard history for Windows 11 - part of the Hallow family. One small exe
 (.NET Framework 4.8, built with the C# compiler that ships with Windows), runs in the tray or in Hallow Hub's one Hallow icon.
 
+## What's new in 1.1
+
+- **Scrolling capture** - pick a window or the part of it that scrolls; Hallow Capture scrolls it down step by step and stitches one
+  long picture where the views overlap. Sticky headers / footers (and the title bar) are kept once, the moving scroll bar is
+  ignored when matching. It stops at the end of the page, on **Esc**, or at 20 000 px. The card shows the whole long picture
+  (scroll the preview); the editor fits it to the width and scrolls. Apps that ignore every kind of synthetic scrolling give the
+  visible part with a note saying so (see Honest limits).
+- **Short screen recordings to MP4 or GIF** - a region (or a window, or the screen) for up to 60 seconds, **no sound**, with a red
+  frame and a small floating **Stop** bar (neither is in the video). **MP4 uses Windows' own Media Foundation** (Sink Writer, the
+  H.264 encoder, driven from .NET 4.8 through COM interop) - and falls back to GIF with a note on PCs where Windows has no H.264
+  encoder (Windows "N" without the Media Feature Pack). GIF is written by Hallow Capture's own encoder (a palette per frame, only
+  the changed part of each frame, real timing). Never records while a full-screen game runs (refuses to start, and stops at once
+  if a game comes to the front). The card after it has Play, Show in folder, Copy file and Delete.
+- **Per-monitor DPI** for the editor, card, clipboard popup and overlay - sharp and correctly sized on every monitor, also when
+  dragged to one with another scale (manifest `PerMonitorV2` embedded with `csc /win32manifest`, `HallowCapture.exe.config` and
+  the exe's .NET 4.8 target turn on WPF's per-monitor scaling). The 1.0 limit is gone.
+- **Quick redact** - "Hide e-mails / numbers" in the editor: Windows' OCR (on this PC) finds e-mail addresses, phone numbers and
+  long digit runs (card, account, order numbers; not dates or times), shows them pixelated as a **preview** - click a box to leave
+  it visible - and **Apply** pixelates them for good (one undo step until you save).
+- **Clipboard popup polish** - each row shows the **icon of the app it was copied from** (its exe's icon - never anything from the
+  app itself) and **when** ("5 min · 14:03", "Yesterday 09:12"); copies that are the same (text ignoring case and spacing, the
+  same files or picture) are **one row with a count**; **Ctrl+Enter pastes a picture as a file** (for chats and upload boxes that
+  only take files); **Ctrl+1 ... Ctrl+9** paste the first nine rows at once; right-click a row for the same actions.
+- **WebP** - offered as a save format only when Windows has a WebP *encoder* (WIC is asked to really encode a tiny picture);
+  Windows itself ships only the decoder, so on most PCs the option simply isn't there.
+
 ## Screenshots
 
 - **Region** - the desktop freezes across every monitor (each monitor gets its own overlay window placed in real pixels, so
@@ -18,8 +44,16 @@ A better screenshot tool and a private clipboard history for Windows 11 - part o
 - **After a capture** - copied to the clipboard and saved (both on by default) as PNG (or JPG) to
   `%USERPROFILE%\Hallow Captures\yyyy-MM\Capture yyyy-MM-dd HH-mm-ss.png`. A card bottom-right (never takes focus, hides after
   8 s) has **Copy, Save, Edit, Pin, OCR, Delete** (Recycle Bin).
+- **Scrolling** - drag over the part that scrolls (or click a window). Scroll steps are sent as `WM_MOUSEWHEEL` to the window under
+  the region first, then `WM_VSCROLL` (line down), and only if the page still doesn't move, real wheel input (`SendInput`) with the
+  pointer over the region (put back afterwards). The step size adapts so views overlap by about half. A notice says how far it got
+  (never part of the picture: it's excluded from captures).
+- **Record** - drag a region, click a window or press Enter for the screen; MP4 (30 fps, H.264) or GIF (15 fps) in Settings.
+  Saved as `Recording yyyy-MM-dd HH-mm-ss.mp4` / `.gif` next to your captures. Odd sizes are made even (H.264 needs it) and
+  regions over 3840 x 2160 are halved. The pointer is drawn in. If the PC falls behind, frames are skipped (the card says so).
+  Press the record key again or Stop to finish.
 - **Editor** - crop, arrow, rectangle, highlighter, text, numbered step markers, blur and pixelate, six colours, undo / redo,
-  copy, save, save as, pin. Keys: C A R H T N B P for the tools, Ctrl+Z / Ctrl+Y, Ctrl+C, Ctrl+S.
+  copy, save, save as, pin, and **Hide e-mails / numbers** (quick redact, above). Keys: C A R H T N B P for the tools, Ctrl+Z / Ctrl+Y, Ctrl+C, Ctrl+S.
   Blur and pixelate change the pixels themselves (each block becomes its average; blur pixelates first and then smooths), so the
   saved PNG has no way back. **Save** writes over the capture file, so the hidden parts are gone from disk too.
 - **Pin** - an always-on-top borderless picture: drag it, scroll to zoom, Esc or double-click closes, right-click to copy.
@@ -36,6 +70,8 @@ points at **Hallow Guard's Allow helper** (Guard > Ransomware). It never changes
 Nothing ever steals focus from a full-screen game (detected like Hub and Guard do: `SHQueryUserNotificationState` busy /
 Direct3D full screen / presentation). While one is in front, the region and window keys take that monitor quietly instead
 (no overlay), no card is shown (a click-through notice only), and OCR, the colour picker and the clipboard popup don't open.
+Scrolling capture and recording don't start, a scrolling capture stops, and a recording stops at once (and is saved up to there)
+when a full-screen game comes to the front.
 In **exclusive** full screen Windows can give screenshot tools a black picture - Hallow Capture spots an all-black capture, doesn't
 save it, and points to **Hallow Clips' Ctrl+Alt+P**, which takes screenshots inside games.
 
@@ -50,6 +86,7 @@ with Windows, games or the other Hallow apps:
 | Capture a window | Ctrl+Shift+PrtSc |
 | Capture the screen | Ctrl+Alt+PrtSc |
 | Clipboard history | Ctrl+Alt+V |
+| Scrolling capture, record a region (the same key stops it) | none (tray menu and window) - give them a key if you like |
 | Pick a colour, OCR region, delayed capture | none (tray menu and window) - give them a key if you like |
 
 Windows' Print Screen setting is **read only** (`HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled`; not set counts as
@@ -62,8 +99,12 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
 - Listens with `AddClipboardFormatListener`; keeps text (with RTF / HTML when the source has them), pictures and file lists,
   newest first (pinned favourites on top). Copying the same thing again moves it to the top.
 - **Ctrl+Alt+V** opens the popup next to the pointer (Win+V stays Windows'): type to search, arrows / PageUp / PageDown, **Enter**
-  puts the item on the clipboard and sends Ctrl+V to the window you were in, **Shift+Enter** pastes as plain text, **Ctrl+P**
-  pins, **Delete** removes, **Esc** closes. Pause and Clear all (asks first; pinned items stay) are in the popup and the window.
+  puts the item on the clipboard and sends Ctrl+V to the window you were in, **Shift+Enter** pastes as plain text, **Ctrl+Enter**
+  pastes a picture as a PNG file, **Ctrl+1 ... 9** paste that row at once, **Ctrl+P** pins, **Delete** removes (every copy in a
+  grouped row), **Esc** closes; right-click a row for the same. Pause and Clear all (asks first; pinned items stay) are in the
+  popup and the window.
+- Rows show the source app's icon (read from its exe; unknown apps get a plain text / picture / file icon), when it was copied,
+  and "×3" when the same thing was copied more than once (same text ignoring case and spacing, same files, same picture).
 
 ### Privacy (strict)
 - **Not kept:** anything its app marks private - `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`,
@@ -76,7 +117,10 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
 - **Stored encrypted** with DPAPI (CurrentUser, with an app-specific entropy) in `%APPDATA%\HallowCapture\history\`: `index.bin`
   and one `img-<id>.bin` per picture. Pictures over 24 MB are shrunk; all pictures together are capped at 300 MB (oldest unpinned go
   first). Up to **200 items** for **30 days** by default (50 - 1000 items, 1 - 90 days).
-- **Never synced, never sent anywhere, never in status.json** (only the count), never in crash reports or notices.
+- **Never synced, never sent anywhere, never in status.json** (only the count), never in crash reports or notices. The source
+  app's name / exe path (for the icon) and the copy count live in the same encrypted index.
+- **Paste as file** writes that one picture as a plain PNG to `%TEMP%\Hallow Capture paste` (it has to be a real file for the app
+  you paste into); those files are deleted after a day (at the next start) and on uninstall.
 - Uninstalling always deletes the history.
 
 ## Hallow family
@@ -87,16 +131,18 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
 
 | Command | Reply |
 |---|---|
-| `ping` | `ok {"app":"Capture","version":"1.0","look":"dark"}` |
+| `ping` | `ok {"app":"Capture","version":"1.1","look":"dark"}` |
 | `status` | `ok <status.json>` |
 | `open` / `open history` | `ok` (the window / the clipboard popup) |
-| `capture region\|window\|screen\|all [delay <0-30>]` | `ok {"mode":"screen","saved":true,"name":"Capture ....png"}` for screen / all, `ok {"mode":"region","started":true}` when the overlay opens on the PC |
+| `capture region\|window\|screen\|all\|scroll\|record [delay <0-30>]` | `ok {"mode":"screen","saved":true,"name":"Capture ....png"}` for screen / all, `ok {"mode":"region","started":true}` when the overlay opens on the PC |
+| `record` / `record stop` / `record status` | `ok {"started":true}` (opens the region picker), `ok {"saved":true,"name":"Recording ....mp4"}` (waits for the file, name only), `ok {"recording":false}` |
 | `pause [on\|off]` | `ok {"paused":true}` |
-| `menu` / `invoke <id>` | Hallow Hub's one tray icon, same format as Mixer / Clips (`id`, `label`, `checked`, `enabled`, `"-"` separators). Ids: region, window, screen, delayed, ocr, color, history, pause, folder, settings |
+| `menu` / `invoke <id>` | Hallow Hub's one tray icon, same format as Mixer / Clips (`id`, `label`, `checked`, `enabled`, `"-"` separators). Ids: region, window, screen, delayed, scroll, record, ocr, color, history, pause, folder, settings |
 | `quit` | `ok`, then exits |
 
 - **status.json** in `%APPDATA%\HallowCapture`: `app, version, updated, running, capturesToday, historyCount, pinnedCount, historyOn,
-  paused, hotkeys {action: key}, hotkeysTaken, saveFolder, format, autoCopy, autoSave, maxItems, maxDays, trayHosted, look, lastCrash`.
+  paused, hotkeys {action: key}, hotkeysTaken, saveFolder, format, autoCopy, autoSave, maxItems, maxDays, trayHosted, look, recording,
+  recordFormat, lastCrash`.
   Counts and settings only - no clipboard content, no file path except the save folder.
 - **Hub's one Hallow icon** ("Use the Hallow icon", on): Capture asks Hub `tray-host` every 5 s and hides its own icon while Hub
   hosts; balloons go through Hub's `notify Capture\t<title>\t<text>`.
@@ -121,19 +167,29 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
   - `src\icons\capture.png` for the catalogue, and `Uninstall.cs` note: "Your clipboard history is deleted; your Hallow Captures
     folder stays."
 - **Hallow Remote** - phone buttons for `capture screen` (replies with the saved file's name) and `capture region` (opens the overlay
-  on the PC); `pause on|off` for the history. Remote should never ask for history content - there is no command that returns it.
+  on the PC); `pause on|off` for the history; 1.1: `record stop` (replies with the recording's name) for a recording started on the PC. Remote should never ask for history content - there is no command that returns it.
 
 ## Honest limits
 
-- The overlay's own windows are drawn by WPF at the system DPI; they're placed and sized in real pixels, so the frozen picture is
-  1:1, but on a monitor with a different scale the hint and loupe text are a little larger or smaller than native.
-  The editor, card and popup are sized for the main monitor's scale too (they stay sharp, but don't resize when dragged to a
-  monitor with another scale).
+- Per-monitor DPI (1.1) is built and checked (manifest in the exe, WPF's switch on, the process per-monitor aware), but it was only
+  tried on this PC's own monitor setup; the card and the "Copied" notice still appear on the main monitor.
+- **Scrolling capture** depends on the app: it tries scroll messages first and real wheel input last. Apps that ignore all
+  synthetic scrolling (some games, remote-desktop / VM windows, some custom-drawn apps) give the visible part with a note.
+  Elevated (admin) windows don't take input from a normal app. Pages that change while scrolling (animations, videos, lazy-loading
+  that shifts content, "sticky" bars that appear only after scrolling starts) can stitch badly or stop early ("the views no longer
+  overlapped" - everything up to there is kept). Pages made of identical repeating rows can, rarely, stitch at the wrong place.
+  It scrolls the window down and leaves it there. Long pictures stop at 20 000 px.
+- **Recording**: no sound (on purpose - keep it simple), up to 60 s, MP4 at up to 30 fps / GIF at 15 fps; big regions on a busy PC
+  skip frames. GIF has 256 colours per frame, so photos and gradients band - use MP4 for those. Exclusive full-screen games are
+  never recorded (use Hallow Clips). DRM-protected video shows black, like in any screenshot.
+- **Quick redact** only finds what Windows' OCR can read (small, stylised or low-contrast text may be missed) - check the preview
+  and use Blur / Pixelate for anything else. It's tuned for e-mail addresses, phone numbers and 6+ digit numbers; names and
+  street addresses aren't detected.
 - Window capture uses `PrintWindow`; a few apps (some games, protected video) draw nothing there - then the frozen picture of the
   window's area is used, which includes anything on top of it. WPF windows that are entirely off-screen render nothing.
 - Exclusive full-screen games can't be captured by any desktop screenshot tool reliably - use Hallow Clips' Ctrl+Alt+P.
 - OCR needs a Windows display language with OCR installed (most are); handwriting and stylised text read poorly.
-- WebP isn't offered (no native encoder in .NET Framework / WPF without extra code).
+- WebP is offered only when Windows has a WebP encoder installed (most PCs don't: Windows ships a WebP decoder only).
 - Clipboard history reads what apps put on the clipboard as text, RTF, HTML, files or pictures; other formats (e.g. Office's own
   shapes) are kept only as their text or picture form. Delayed-rendered data some apps provide is read once when copied.
 - Paste uses SendInput (Ctrl+V) into the window you were in; elevated (admin) windows don't accept input from a normal app.
@@ -142,15 +198,22 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
 ## Build and test
 
 ```powershell
-.\build.ps1          # HallowCapture.exe
+.\build.ps1          # HallowCapture.exe + HallowCapture.exe.config (also copied into package\)
 .\build.ps1 -Tests   # also tests\CaptureTests.exe
 tests\CaptureTests.exe
 HallowCapture.exe --snap snaps   # dark + light PNGs of every window from made-up data
 ```
 
+`src\app.manifest` (per-monitor DPI v2, asInvoker) is embedded with `csc /win32manifest`; `src\app.config` becomes
+`HallowCapture.exe.config` (WPF's `DoNotScaleForDpiChanges=false`); the exe also carries a `TargetFramework(".NETFramework,Version=v4.8")`
+attribute so WPF uses its 4.8 behaviour without the config too. Install.ps1 copies both files.
+
 Tests never touch the real clipboard (an in-memory clipboard stands in), never register a global hotkey
 (`HALLOW_CAPTURE_TESTDIR` = test mode: data in that folder, its own pipe and mutex, no tray, no listener, a made-up screen),
-never save a picture of the real screen (a made-up desktop and an off-screen test window), and delete every file they write.
+never save a picture of the real screen (a made-up desktop and an off-screen test window), never record or scroll anything real
+(stitching runs on a made-up page with a sticky header, footer and moving scroll bar; the GIF / MP4 writers on generated frames,
+read back with WPF's GIF decoder and Media Foundation's Source Reader; test-mode recordings film the made-up screen), and delete
+every file they write.
 Icons: `tools\gen-icons.ps1` copies Font Awesome Free path data from the sibling apps' `Icons.g.cs` (nothing downloaded) plus four
 hand-drawn tool shapes; `tools\make-icon.ps1` draws `src\hallow.ico`.
 

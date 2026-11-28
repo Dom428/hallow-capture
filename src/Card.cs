@@ -13,7 +13,7 @@ namespace HallowCapture
 {
     public class CaptureCard : Window
     {
-        public BitmapSource Picture; public string File;
+        public BitmapSource Picture; public string File; public bool Long;
         public Action OnCopy, OnSave, OnEdit, OnPin, OnOcr, OnDelete;
         readonly DispatcherTimer hide = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
         TextBlock line;
@@ -34,14 +34,23 @@ namespace HallowCapture
             var sp = new StackPanel { Width = 336 };
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
             var close = Ui.IconBtn("Close", "Close", Close); close.Padding = new Thickness(6); close.Width = 26; close.Height = 26; DockPanel.SetDock(close, Dock.Right); head.Children.Add(close);
-            var title = Icons.WithText("camera", "Captured   " + (Picture == null ? "" : Picture.PixelWidth + " × " + Picture.PixelHeight), 13, Accent.Brush);
+            var isLong = Picture != null && Picture.PixelHeight > Picture.PixelWidth * 2.2;
+            var title = Icons.WithText(isLong ? "arrows-up-down" : "camera", (isLong ? "Scrolling capture   " : "Captured   ") + (Picture == null ? "" : Picture.PixelWidth + " × " + Picture.PixelHeight), 13, Accent.Brush);
             ((TextBlock)((StackPanel)title).Children[1]).FontWeight = FontWeights.SemiBold; ((TextBlock)((StackPanel)title).Children[1]).Foreground = Ui.Res("Text");
             title.VerticalAlignment = VerticalAlignment.Center; head.Children.Add(title);
             sp.Children.Add(head);
             var img = new Image { Source = Picture, Stretch = Stretch.Uniform, MaxHeight = 180, MaxWidth = 336, HorizontalAlignment = HorizontalAlignment.Center };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-            var frame = new Border { Background = Pal.B("#16121C"), CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = img, Height = 188, Cursor = Cursors.Hand, ToolTip = "Open in the editor" };
-            frame.MouseLeftButtonUp += (s, e) => Fire(OnEdit);
+            UIElement shown = img; Long = Picture != null && Picture.PixelHeight > Picture.PixelWidth * 2.2;
+            if (Long)
+            {
+                // a scrolling capture: the whole long picture, fit to the card's width - scroll the preview to see all of it
+                img.MaxHeight = double.PositiveInfinity; img.Width = Math.Min(Picture.PixelWidth, 316); img.MaxWidth = 316;
+                shown = new ScrollViewer { Content = img, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Height = 288 };
+            }
+            var frame = new Border { Background = Pal.B("#16121C"), CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = shown, Height = Long ? 296 : 188, Cursor = Cursors.Hand, ToolTip = Long ? "Scroll to see the whole picture · double-click opens the editor" : "Open in the editor" };
+            if (Long) frame.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) Fire(OnEdit); };
+            else frame.MouseLeftButtonUp += (s, e) => Fire(OnEdit);
             sp.Children.Add(frame);
             line = new TextBlock { Text = note, Foreground = Ui.Res("Muted"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 2, 8) };
             sp.Children.Add(line);

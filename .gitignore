@@ -1,5 +1,7 @@
 # build output
 HallowCapture.exe
+HallowCapture.exe.config
 tests/CaptureTests.exe
 snaps/
 package/HallowCapture.exe
+package/HallowCapture.exe.config

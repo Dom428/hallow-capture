@@ -158,6 +158,29 @@ namespace HallowCapture
                 Native.SetWindowLong(h, -20, ex);
             };
         }
+        // never in a screenshot or recording (WDA_EXCLUDEFROMCAPTURE, Windows 10 2004+; older Windows: ignored)
+        public static void ExcludeFromCapture(Window w)
+        {
+            w.SourceInitialized += (s, e) => { try { Native.SetWindowDisplayAffinity(new WindowInteropHelper(w).Handle, 0x11); } catch { } };
+        }
+        // moves a window to a place in real screen pixels (per-monitor DPI: WPF then sizes it for that monitor)
+        public static void MovePx(Window w, int x, int y)
+        {
+            var h = new WindowInteropHelper(w).Handle; if (h == IntPtr.Zero) return;
+            Native.SetWindowPos(h, IntPtr.Zero, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010);   // NOSIZE | NOZORDER | NOACTIVATE
+        }
+        // position and size in real pixels; done twice because moving onto a monitor with another scale makes WPF resize the window
+        public static void PlacePx(Window w, PxRect r, bool topmost)
+        {
+            var h = new WindowInteropHelper(w).Handle; if (h == IntPtr.Zero) return;
+            for (int i = 0; i < 2; i++) Native.SetWindowPos(h, topmost ? new IntPtr(-1) : IntPtr.Zero, r.X, r.Y, r.W, r.H, 0x0010 | (topmost ? 0u : 0x0004u));
+        }
+        // the window's size in real pixels now
+        public static PxRect RectPx(Window w)
+        {
+            Native.RECT r; var h = new WindowInteropHelper(w).Handle;
+            return h != IntPtr.Zero && Native.GetWindowRect(h, out r) ? r.Px : new PxRect();
+        }
     }
 
     // "Copied #2EC4B6" - bottom-right, click-through, never takes focus (safe over a game)
@@ -170,7 +193,7 @@ namespace HallowCapture
         {
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ShowActivated = false;
             SizeToContent = SizeToContent.WidthAndHeight; FontFamily = new FontFamily("Segoe UI"); ResizeMode = ResizeMode.NoResize;
-            WinFlags.NoActivate(this, true);
+            WinFlags.NoActivate(this, true); WinFlags.ExcludeFromCapture(this);   // never in a scrolling capture or a recording
             hide.Tick += (s, e) => { hide.Stop(); Hide(); };
         }
         public void Flash(string icon, string msg, double seconds)
