@@ -1,9 +1,12 @@
-HALLOW CAPTURE 1.4 - screenshots, screen recordings and a private clipboard history for Windows 11
+HALLOW CAPTURE 1.4.1 - screenshots, screen recordings and a private clipboard history for Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+NEW IN 1.4.1
+- Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About
 
 NEW IN 1.4
 - Editor: a highlight box (M - a see-through colour over what you point at) and a text label (L - text on a filled

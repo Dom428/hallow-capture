@@ -251,7 +251,7 @@ namespace HallowCapture
             fo.Children.Add(Row("Delay", dl, null));
             var rf = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = new[] { "MP4 video", "GIF animation" }, SelectedIndex = s.RecordFormat == "gif" ? 1 : 0 };
             rf.SelectionChanged += (o, e) => { s.RecordFormat = rf.SelectedIndex == 1 ? "gif" : "mp4"; c.SettingsChanged(); };
-            fo.Children.Add(Row("Recordings", rf, "Saved next to your captures. MP4 uses Windows' own H.264 encoder (GIF if it's missing). Trim a recording or make a GIF of it from its card or the library."));
+            fo.Children.Add(Row("Recordings", rf, "Saved next to your captures. MP4 is made by Windows' built-in video encoder (GIF if this PC doesn't have it). Trim a recording or make a GIF of it from its card or the library."));
             // 1.4: how long, and sound (MP4 only)
             var len = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = new[] { "30 seconds", "1 minute", "5 minutes", "No limit" }, SelectedIndex = Math.Max(0, Array.IndexOf(CaptureSettings.RecordLimits, s.RecordLimit)) };
             len.SelectionChanged += (o, e) => { s.RecordLimit = CaptureSettings.RecordLimits[Math.Max(0, len.SelectedIndex)]; c.SettingsChanged(); };
@@ -259,11 +259,11 @@ namespace HallowCapture
             var snd = new StackPanel();
             snd.Children.Add(Ui.Switch("System sound - what the PC plays", s.RecordSystemSound, v => { s.RecordSystemSound = v; c.SettingsChanged(); }));
             snd.Children.Add(Ui.Switch("Microphone", s.RecordMic, v => { s.RecordMic = v; c.SettingsChanged(); }));
-            fo.Children.Add(Row("Sound", snd, "MP4 only (GIF has no sound). Uses Windows' own audio (the default speakers and microphone) and AAC encoder - nothing is installed, and it's off unless you turn it on."));
+            fo.Children.Add(Row("Sound", snd, "MP4 only (GIF has no sound). Uses your default speakers and microphone through Windows itself - nothing is installed, and it's off unless you turn it on."));
             // 1.2: Copy for Discord and the library's text search
             var dlim = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = Discord.Limits.Select(n => n + " MB" + (n == 10 ? " (free)" : n == 50 ? " (Nitro Basic)" : "")).ToList(), SelectedIndex = Math.Max(0, Array.IndexOf(Discord.Limits, s.DiscordLimitMb)) };
             dlim.SelectionChanged += (o, e) => { s.DiscordLimitMb = Discord.Limits[Math.Max(0, dlim.SelectedIndex)]; c.SettingsChanged(); };
-            fo.Children.Add(Row("Discord limit", dlim, "\"Copy for Discord\" keeps recordings under this (re-encoded with Windows' Media Foundation when bigger). Pictures become a JPG under 10 MB."));
+            fo.Children.Add(Row("Discord limit", dlim, "\"Copy for Discord\" keeps recordings under this (made smaller on this PC when bigger). Pictures become a JPG under 10 MB."));
             yield return Ui.Card(fo);
 
             var lib = new StackPanel();
@@ -366,7 +366,7 @@ namespace HallowCapture
             var pt = Icons.WithText("shield-halved", "Private by design", 13, Accent.Brush);
             ((TextBlock)((StackPanel)pt).Children[1]).FontWeight = FontWeights.SemiBold; ((TextBlock)((StackPanel)pt).Children[1]).Foreground = Ui.Res("Text");
             ps.Children.Add(pt);
-            ps.Children.Add(Ui.Small("Encrypted for your Windows account (DPAPI) in " + (Snap.On ? @"C:\Users\you\AppData\Roaming\HallowCapture\history" : Paths.HistoryDir) + ". Never synced, never sent anywhere, and other Hallow apps only ever see how many items there are. " +
+            ps.Children.Add(Ui.Small("Encrypted for your Windows account in " + (Snap.On ? @"C:\Users\you\AppData\Roaming\HallowCapture\history" : Paths.HistoryDir) + ". Never synced, never sent anywhere, and other Hallow apps only ever see how many items there are. " +
                 "Not kept: copies from password managers (Hallow Keys, Hallow Authenticator, NordPass, KeePass, Bitwarden, 1Password and more), anything an app marks private, and nothing while history is paused."));
             k.Children.Add(Ui.Note(ps));
             yield return Ui.Card(k);
@@ -393,13 +393,38 @@ namespace HallowCapture
             ab.Children.Add(Ui.Label("ABOUT"));
             updateLine = new TextBlock { TextWrapping = TextWrapping.Wrap }; ab.Children.Add(updateLine);
             var row = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-            var up = Ui.Btn("Check for updates", "Looks for a newer version on GitHub (asks before installing)", () => { if (c.HasUpdate) c.InstallUpdate(this); else { c.CheckForUpdate(true); Refresh(); } }); up.Margin = new Thickness(0, 0, 8, 0); row.Children.Add(up);
+            var up = Ui.Btn("Check for updates", "Looks for a newer version on the update server (asks before installing)", () => { if (c.HasUpdate) c.InstallUpdate(this); else { c.CheckForUpdate(true); Refresh(); } }); up.Margin = new Thickness(0, 0, 8, 0); row.Children.Add(up);
             var cr = Ui.Ghost("Crash reports", "Reports stay on this PC", OpenCrashes); cr.Margin = new Thickness(0, 0, 4, 0); row.Children.Add(cr);
             var q = Ui.Ghost("Quit", "Close Hallow Capture (hotkeys and history stop)", () => c.Quit()); row.Children.Add(q);
             ab.Children.Add(row);
-            var lic = Ui.Small("OCR uses Windows' own text recognition" + (Snap.On ? "" : (Ocr.Language != null ? " (" + Ocr.Language + ")" : " - no OCR language is installed")) + ", on this PC only. Icons: Font Awesome Free (CC BY 4.0).");
-            lic.Margin = new Thickness(0, 12, 0, 0); ab.Children.Add(lic);
+            // 1.4.1: the one place that names everything Hallow Capture is built on (everyday screens use Hallow's own words)
+            var pw = Ui.Label("WHAT POWERS HALLOW CAPTURE"); pw.Margin = new Thickness(0, 16, 0, 6); ab.Children.Add(pw);
+            ab.Children.Add(Bullets(PoweredBy(Snap.On ? null : Ocr.Language, !Snap.On && Ocr.Language == null)));
+            var lic = Ui.Small("All of it runs on this PC; Hallow Capture only goes online to check for updates.");
+            lic.Margin = new Thickness(0, 8, 0, 0); ab.Children.Add(lic);
             yield return Ui.Card(ab);
+        }
+        public static string[] PoweredBy(string ocrLanguage, bool noOcrLanguage)
+        {
+            return new[] {
+                "Screenshots and recordings: Windows' own screen capture (GDI), with the mouse pointer drawn in.",
+                "MP4 recordings, trim and Copy for Discord: Windows' Media Foundation (H.264 video, AAC sound). Sound comes from your default speakers and microphone through Windows' audio (WASAPI).",
+                "GIF recordings and GIF export: Hallow Capture's own GIF encoder. Pictures: Windows' imaging (PNG, JPG, and WebP when the PC has it).",
+                "Copy text (OCR) and library text search: Windows' own text recognition (Windows.Media.Ocr)" + (ocrLanguage != null ? ", " + ocrLanguage : noOcrLanguage ? " - no OCR language is installed" : "") + ".",
+                "Clipboard history and the text search index: encrypted for your Windows account with Windows' DPAPI.",
+                "Updates: GitHub releases.",
+                "Icons: Font Awesome Free (CC BY 4.0, licence in FontAwesome-LICENSE.txt)." };
+        }
+        static UIElement Bullets(IEnumerable<string> lines)
+        {
+            var sp = new StackPanel();
+            foreach (var l in lines)
+            {
+                var d = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
+                var dot = Ui.Small("•"); dot.Width = 14; d.Children.Add(dot);
+                d.Children.Add(Ui.Small(l)); sp.Children.Add(d);
+            }
+            return sp;
         }
 
         public void Refresh()
@@ -421,7 +446,7 @@ namespace HallowCapture
             statusLine.Foreground = taken.Count > 0 ? Pal.B("#FFB060") : Ui.Res("Muted");
             statusRight.Text = (c.S.HistoryOn ? c.Store.Items.Count + (c.Store.Items.Count == 1 ? " copy" : " copies") + " in the history" : "Clipboard history off") + "   ·   v" + Program.Version;
             if (historyCount != null) historyCount.Text = c.Store.Items.Count + (c.Store.Items.Count == 1 ? " item" : " items") + " in the history (" + c.Store.Items.Count(i => i.Pinned) + " pinned).";
-            if (updateLine != null) updateLine.Text = "Hallow Capture " + Program.Version + ".  " + (c.UpdateText ?? "Checks GitHub for updates once a day and always asks before installing.");
+            if (updateLine != null) updateLine.Text = "Hallow Capture " + Program.Version + ".  " + (c.UpdateText ?? "Checks for updates once a day and always asks before installing.");
         }
         public void CloseForReal() { closingForReal = true; Close(); }
     }

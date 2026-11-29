@@ -3,6 +3,10 @@
 A better screenshot tool and a private clipboard history for Windows 11 - part of the Hallow family. One small exe
 (.NET Framework 4.8, built with the C# compiler that ships with Windows), runs in the tray or in Hallow Hub's one Hallow icon.
 
+## What's new in 1.4.1
+
+- Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About.
+
 ## What's new in 1.4
 
 - **Editor: highlight box and text label** - the **highlight box** (M) lays a see-through colour over a part so it stands out

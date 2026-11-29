@@ -38,6 +38,7 @@ namespace HallowCapture.Tests
                 New121();   // testsCaptureTests121.cs
                 New13();   // tests\CaptureTests13.cs
                 New14();   // tests\CaptureTests14.cs
+                New141();   // tests\CaptureTests141.cs
                 Pipe();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }

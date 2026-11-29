@@ -160,7 +160,7 @@ namespace HallowCapture
             sp.Children.Add(row);
             // 1.4: Trim / GIF opens the trim window (keep a part, or make a GIF with the frame rate and width you pick)
             sp.Children.Add(CaptureCard.ExtraRow(CaptureCard.Btn2("Trim / GIF", "Keep only a part, or make a GIF of it (frame rate, width, size estimate)", () => { if (OnTrim != null) OnTrim(); }),
-                CaptureCard.Btn2("Copy for Discord", "Under your Discord upload limit (re-encoded with Windows' Media Foundation if it's bigger) - on the clipboard as a file", () => { if (OnDiscord != null) OnDiscord(); })));
+                CaptureCard.Btn2("Copy for Discord", "Under your Discord upload limit (made smaller on this PC if it's bigger) - on the clipboard as a file", () => { if (OnDiscord != null) OnDiscord(); })));
             Content = CaptureCard.Frame(sp);
             hide.Tick += (s, e) => { if (!IsMouseOver) { hide.Stop(); Close(); } };
             MouseEnter += (s, e) => hide.Stop(); MouseLeave += (s, e) => { hide.Stop(); hide.Start(); };

@@ -22,8 +22,8 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Capture")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Screenshots and a private clipboard history")]
-[assembly: AssemblyVersion("1.4.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyFileVersion("1.4.1.0")]
 // built with csc (no project file): this tells .NET (and WPF) the app targets 4.8, so WPF's per-monitor DPI support is on -
 // together with the PerMonitorV2 manifest embedded by build.ps1 (/win32manifest) and HallowCapture.exe.config
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
@@ -32,7 +32,7 @@ namespace HallowCapture
 {
     public static class Program
     {
-        public const string Version = "1.4";
+        public const string Version = "1.4.1";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -309,7 +309,7 @@ namespace HallowCapture
             if (w < 16 || h < 16) return "That region is too small to record.";
             string fmt = S.RecordFormat, fallback = null;
             if (fmt == "mp4" && !MF.Mp4Available(Paths.Dir))
-            { fmt = "gif"; fallback = "Windows can't write MP4 on this PC (Media Foundation's H.264 encoder is missing - e.g. Windows N without the Media Feature Pack), so this is a GIF."; }
+            { fmt = "gif"; fallback = "This is a GIF - this PC can't make MP4 videos (on Windows \"N\" editions, add the Media Feature Pack). Details: Media Foundation's H.264 encoder is missing."; }
             var path = Naming.Unique("Recording", S.SaveFolderRoot, DateTime.Now, fmt, File.Exists);
             try { Directory.CreateDirectory(Path.GetDirectoryName(path)); using (new FileStream(path, FileMode.CreateNew)) { } File.Delete(path); }   // can we write there? (Controlled folder access)
             catch (Exception e) { return Naming.SaveError(path, e); }
@@ -331,7 +331,7 @@ namespace HallowCapture
                 if (fmt != "mp4") return new GifWriter(new FileStream(path, FileMode.Create), w, h, true);
                 if (!withSound) return new Mp4Writer(path, w, h, 30);
                 try { return new Mp4Writer(path, w, h, 30, 0, AudioMix.Rate, AudioMix.Channels); }
-                catch (Exception e) { soundNote = "Recorded without sound - Windows' AAC encoder isn't available (" + e.Message + ")."; try { File.Delete(path); } catch { } return new Mp4Writer(path, w, h, 30); }
+                catch (Exception e) { soundNote = "Recorded without sound - this PC's sound encoder isn't available. Details: AAC encoder: " + e.Message; try { File.Delete(path); } catch { } return new Mp4Writer(path, w, h, 30); }
             };
             byte[] full = k > 1 ? new byte[r.W * r.H * 4] : null; BitmapSource first = null;
             Action<byte[]> grab;
@@ -790,14 +790,14 @@ namespace HallowCapture
         public void CheckForUpdate(bool manual)
         {
             if (Paths.TestMode) return;
-            if (manual) UpdateText = "Checking GitHub for a newer Hallow Capture...";
+            if (manual) UpdateText = "Checking the update server for a newer Hallow Capture...";
             new Thread(() =>
             {
                 var r = Updater.Latest();
                 ui.BeginInvoke(new Action(() =>
                 {
                     S.LastUpdateCheck = DateTime.Now.ToString("s"); S.Save();
-                    if (r == null) { if (manual) UpdateText = "Couldn't reach GitHub - try again later."; }
+                    if (r == null) { if (manual) UpdateText = "Couldn't reach the update server - try again later."; }
                     else if (!Updater.IsNewer(r)) { if (manual) UpdateText = "You have the newest version (v" + Program.Version + ")."; }
                     else { pending = r; UpdateText = "Hallow Capture v" + r.Version.ToString(2) + " is available."; if (!manual) Balloon("Hallow Capture", UpdateText + " Open it to update."); }
                     if (main != null) main.Refresh();
@@ -808,7 +808,7 @@ namespace HallowCapture
         public void InstallUpdate(Window owner)
         {
             if (pending == null) return;
-            if (MessageBox.Show(owner, "Install Hallow Capture v" + pending.Version.ToString(2) + " now?\n\nIt downloads from GitHub, checks the file, and reopens by itself. Your settings and clipboard history are kept.", "Update Hallow Capture", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (MessageBox.Show(owner, "Install Hallow Capture v" + pending.Version.ToString(2) + " now?\n\nIt downloads from Hallow's release page, checks the file, and reopens by itself. Your settings and clipboard history are kept.", "Update Hallow Capture", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             var r = pending; UpdateText = "Updating...";
             new Thread(() => { var err = Updater.Install(r); ui.BeginInvoke(new Action(() => { UpdateText = err ?? "Installing - Hallow Capture reopens by itself."; if (main != null) main.Refresh(); })); }) { IsBackground = true }.Start();
         }

@@ -45,7 +45,7 @@ namespace HallowCapture
         string OcrStatusText()
         {
             var pics = library == null ? 0 : Library.Scan(S.SaveFolderRoot).Count(i => i.Picture);
-            if (indexer != null && indexer.Error != null) return "Windows' OCR isn't available: " + indexer.Error;
+            if (indexer != null && indexer.Error != null) return "Text search isn't available on this PC. Details: Windows' OCR: " + indexer.Error;
             if (indexer != null && indexer.Running) return "Reading the text in your pictures on this PC: " + ocrDone + " of " + ocrTotal + " (a few at a time, paused during games). Stored encrypted.";
             return "On - " + OcrIndexStore.Count + " of " + pics + " pictures read on this PC. Stored encrypted for your Windows account; turning it off deletes it.";
         }

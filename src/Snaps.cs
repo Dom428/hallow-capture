@@ -35,6 +35,7 @@ namespace HallowCapture
                 }
                 mw.Page = "capture"; mw.FitTo(640); Snap.Save(mw, Path.Combine(dir, "main-narrow-" + look + ".png"), 640, 0);
                 mw.Page = "screenshots"; mw.FitTo(640); Snap.Save(mw, Path.Combine(dir, "main-narrow-screenshots-" + look + ".png"), 640, 0);
+                mw.Page = "settings"; mw.FitTo(640); Snap.Save(mw, Path.Combine(dir, "main-narrow-settings-" + look + ".png"), 640, 0);   // 1.4.1: About's "What powers" list
                 mw.CloseForReal();
 
                 var card = new CaptureCard(pic, @"C:\Users\you\Hallow Captures\2026-11\Capture 2026-11-27 14-03-05.png", "Copied and saved to 2026-11\\Capture 2026-11-27 14-03-05.png");
