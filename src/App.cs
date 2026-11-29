@@ -22,8 +22,8 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Capture")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Screenshots and a private clipboard history")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 // built with csc (no project file): this tells .NET (and WPF) the app targets 4.8, so WPF's per-monitor DPI support is on -
 // together with the PerMonitorV2 manifest embedded by build.ps1 (/win32manifest) and HallowCapture.exe.config
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
@@ -32,7 +32,7 @@ namespace HallowCapture
 {
     public static class Program
     {
-        public const string Version = "1.3";
+        public const string Version = "1.4";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -255,10 +255,18 @@ namespace HallowCapture
         // ================================================================ scrolling capture
         bool scrolling;
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+        ScrollStopBar scrollBar; volatile bool scrollStop;
+        public void StopScroll() { scrollStop = true; }
         void StartScroll(IScrollTarget target, string label)
         {
-            scrolling = true;
-            Flash("arrows-up-down", "Scrolling and stitching... Esc stops.", 30);
+            scrolling = true; scrollStop = false;
+            // 1.4: a clear Stop - a small bar next to the part being scrolled (never in the picture), Esc still works
+            var region = target is WindowScrollTarget ? ((WindowScrollTarget)target).Region : (PxRect?)null;
+            if (!Paths.TestMode && region.HasValue)
+            {
+                scrollBar = new ScrollStopBar { OnStop = StopScroll }; scrollBar.Show(); scrollBar.UpdateLayout(); scrollBar.PlaceFor(region.Value);
+            }
+            else Flash("arrows-up-down", "Scrolling and stitching... Esc stops.", 30);
             new Thread(() =>
             {
                 BitmapSource img = null; string note = null, err = null;
@@ -266,22 +274,29 @@ namespace HallowCapture
                 {
                     if (!Paths.TestMode) Thread.Sleep(280);   // the overlay is gone from the screen
                     var ses = new ScrollSession(target);
-                    if (Paths.TestMode) ses.SettleMs = 0;
-                    else ses.StopRequested = () => (GetAsyncKeyState(0x1B) & 0x8000) != 0 || Games.FullscreenOn;
-                    ses.Progress = h => ui.BeginInvoke(new Action(() => Flash("arrows-up-down", "Scrolling and stitching... " + h.ToString("N0") + " px so far. Esc stops.", 30)));
+                    if (Paths.TestMode) { ses.SettleMs = 0; ses.StopRequested = () => scrollStop; ses.StopNote = "Stopped."; }
+                    else ses.StopRequested = () =>
+                    {
+                        if (scrollStop) { ses.StopNote = "Stopped - everything up to there is kept."; return true; }
+                        return (GetAsyncKeyState(0x1B) & 0x8000) != 0 || Games.FullscreenOn;
+                    };
+                    ses.Progress = h => ui.BeginInvoke(new Action(() => { if (scrollBar != null) scrollBar.SetHeight(h); else Flash("arrows-up-down", "Scrolling and stitching... " + h.ToString("N0") + " px so far. Esc stops.", 30); }));
                     img = ses.Run(); note = ses.Note; if (img != null) img.Freeze();
                 }
                 catch (Exception e) { err = e.Message; }
                 ui.BeginInvoke(new Action(() =>
                 {
                     scrolling = false; notice.Hide();
+                    if (scrollBar != null) { try { scrollBar.Close(); } catch { } scrollBar = null; }
                     if (err != null || img == null) { Flash("triangle-exclamation", "The scrolling capture didn't work: " + (err ?? "no picture"), 6); return; }
                     Finish(img, "scroll", null, false, note);
                 }));
             }) { IsBackground = true, Name = "scroll-capture" }.Start();
         }
 
-        // ================================================================ recording (a region, up to 60 s, MP4 or GIF, no sound)
+        // ================================================================ recording (a region, 30 s / 1 min / 5 min / no limit, MP4 or GIF, MP4 optionally with sound)
+        // "MP4 with sound, up to 5 min" - the tray menu and the Capture page's tile
+        public string RecordSummary { get { var gif = S.RecordFormat == "gif"; return (gif ? "GIF" : "MP4") + (!gif && S.RecordSound ? " with sound" : "") + ", " + (S.RecordLimit > 0 ? "up to " + CaptureSettings.LimitText(S.RecordLimit) : "no limit"); } }
         Recorder rec; RecordBar recBar; RecordFrame recFrame; DispatcherTimer recTick; RegionGrabber recGrab;
         public bool Recording { get { return rec != null; } }
         public string LastRecording;
@@ -298,7 +313,26 @@ namespace HallowCapture
             var path = Naming.Unique("Recording", S.SaveFolderRoot, DateTime.Now, fmt, File.Exists);
             try { Directory.CreateDirectory(Path.GetDirectoryName(path)); using (new FileStream(path, FileMode.CreateNew)) { } File.Delete(path); }   // can we write there? (Controlled folder access)
             catch (Exception e) { return Naming.SaveError(path, e); }
-            Func<IFrameWriter> writer = () => fmt == "mp4" ? (IFrameWriter)new Mp4Writer(path, w, h, 30) : new GifWriter(new FileStream(path, FileMode.Create), w, h, true);
+            // 1.4: sound (MP4 only): the devices are opened now, so a missing one is known before the recording starts
+            AudioCapture audio = null; string soundNote = null;
+            if (S.RecordSound && fmt == "mp4")
+            {
+                var wanted = new List<IAudioSource>();
+                if (Paths.TestMode || !Screen.Real) { if (S.RecordSystemSound) wanted.Add(new ToneSource(440, 0.2)); if (S.RecordMic) wanted.Add(new ToneSource(660, 0.1)); }   // test mode: a made-up tone, never a device
+                else { if (S.RecordSystemSound) wanted.Add(new WasapiSource(true)); if (S.RecordMic) wanted.Add(new WasapiSource(false)); }
+                audio = AudioCapture.Open(wanted, 3000);
+                if (audio.Failed.Count > 0) soundNote = "No " + string.Join(", no ", audio.Failed) + ".";
+                if (audio.Count == 0) { audio.Dispose(); audio = null; }
+            }
+            else if (S.RecordSound) soundNote = "GIF recordings have no sound (pick MP4 for sound).";
+            var withSound = audio != null;
+            Func<IFrameWriter> writer = () =>
+            {
+                if (fmt != "mp4") return new GifWriter(new FileStream(path, FileMode.Create), w, h, true);
+                if (!withSound) return new Mp4Writer(path, w, h, 30);
+                try { return new Mp4Writer(path, w, h, 30, 0, AudioMix.Rate, AudioMix.Channels); }
+                catch (Exception e) { soundNote = "Recorded without sound - Windows' AAC encoder isn't available (" + e.Message + ")."; try { File.Delete(path); } catch { } return new Mp4Writer(path, w, h, 30); }
+            };
             byte[] full = k > 1 ? new byte[r.W * r.H * 4] : null; BitmapSource first = null;
             Action<byte[]> grab;
             if (Paths.TestMode || !Screen.Real)
@@ -310,7 +344,7 @@ namespace HallowCapture
             else
             {
                 try { recGrab = new RegionGrabber(new PxRect(r.X, r.Y, k > 1 ? r.W : w, k > 1 ? r.H : h)); }
-                catch (Exception e) { try { File.Delete(path); } catch { } return e.Message; }
+                catch (Exception e) { try { File.Delete(path); } catch { } if (audio != null) audio.Dispose(); return e.Message; }
                 var g = recGrab;
                 grab = k == 1 ? (Action<byte[]>)(into => g.Grab(into)) : (into => { g.Grab(full); Recorder.Downscale(full, r.W, r.H, into, w, h, k); });
             }
@@ -318,14 +352,16 @@ namespace HallowCapture
             Action<byte[]> grabAndKeep = into => { grab(into); if (!haveFirst) { Buffer.BlockCopy(into, 0, firstHolder, 0, into.Length); haveFirst = true; } };
             var recorder = new Recorder(w, h, fmt == "mp4" ? 30 : 15, grabAndKeep, writer);
             recorder.GameInFront = () => !Paths.TestMode && Games.FullscreenOn;
-            recorder.Finished += x => ui.BeginInvoke(new Action(() => { if (haveFirst) first = Img.Make(w, h, firstHolder); RecordingDone(x, path, first, fallback); }));
+            recorder.MaxMs = S.RecordLimit > 0 ? S.RecordLimit * 1000 : int.MaxValue;   // 1.4: 30 s / 1 min / 5 min / no limit
+            recorder.Audio = audio;
+            recorder.Finished += x => ui.BeginInvoke(new Action(() => { if (haveFirst) first = Img.Make(w, h, firstHolder); RecordingDone(x, path, first, soundNote == null ? fallback : (fallback == null ? soundNote : fallback + " " + soundNote)); }));
             rec = recorder; RecordingIdle.Reset();
             if (!Paths.TestMode)
             {
                 if (card != null) { try { card.Close(); } catch { } card = null; }
                 notice.Hide();
                 recFrame = new RecordFrame(r); recFrame.Show();
-                recBar = new RecordBar(fmt) { OnStop = StopRecording }; recBar.Show(); recBar.UpdateLayout(); recBar.PlaceFor(r);
+                recBar = new RecordBar(fmt, S.RecordLimit, withSound ? audio.Names : null) { OnStop = StopRecording }; recBar.Show(); recBar.UpdateLayout(); recBar.PlaceFor(r);
                 recTick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
                 recTick.Tick += (s, e) => { if (rec != null && recBar != null) recBar.SetTime(rec.ElapsedMs); };
                 recTick.Start();
@@ -364,6 +400,8 @@ namespace HallowCapture
                 c.Close(); Flash("trash-can", "Moved to the Recycle Bin.", 2.5);
             };
             c.OnDiscord = () => { c.Note("Making a copy for Discord..."); DiscordVideo(path, msg => c.Note(msg)); };
+            c.OnCopyPath = () => { CopyText(Naming.QuotedPath(path)); c.Note("Copied the path of " + Path.GetFileName(path) + "."); };   // 1.4
+            c.OnTrim = () => { c.Close(); OpenTrim(path); };
             c.ShowAt(SystemParameters.WorkArea);
         }
 
@@ -403,6 +441,19 @@ namespace HallowCapture
             }
             catch (Exception e) { try { if (File.Exists(path + ".part")) File.Delete(path + ".part"); } catch { } return Naming.SaveError(path, e); }
         }
+        // 1.4 "Copy path": the capture's file path in quotes on the clipboard (an unsaved capture is saved to the captures folder first).
+        // Returns the file, or null (then it says why).
+        public string CopyPath(BitmapSource img, string file)
+        {
+            if (file == null || !File.Exists(file))
+            {
+                var path = Naming.Unique(S.SaveFolderRoot, DateTime.Now, S.Format, File.Exists); var err = SaveImage(img, path);
+                if (err != null) { Flash("triangle-exclamation", err, 6); return null; }
+                file = path; LastFile = path;
+            }
+            CopyText(Naming.QuotedPath(file));
+            return file;
+        }
         public void CopyImage(BitmapSource img) { try { Clip.SetImage(Img.Encode(img, "png", 90), img.PixelWidth, img.PixelHeight); } catch { } }
         public void CopyText(string t) { try { Clip.SetText(t); } catch { } }
 
@@ -414,15 +465,17 @@ namespace HallowCapture
             c.OnCopy = () => { CopyImage(c.Picture); c.Note("Copied to the clipboard."); };
             c.OnSave = () =>
             {
-                if (c.File == null)
-                {
-                    var path = Naming.Unique(S.SaveFolderRoot, DateTime.Now, S.Format, File.Exists); var err = SaveImage(c.Picture, path);
-                    if (err == null) { c.File = path; LastFile = path; c.Note("Saved to " + Path.GetFileName(path)); } else c.Note(err);
-                    return;
-                }
-                var dlg = new Microsoft.Win32.SaveFileDialog { Filter = Naming.SaveFilter, FileName = Path.GetFileName(c.File), InitialDirectory = Path.GetDirectoryName(c.File) };
-                if (dlg.ShowDialog() == true) { var err = SaveImage(c.Picture, dlg.FileName); c.Note(err ?? "Saved a copy as " + Path.GetFileName(dlg.FileName)); }
+                // 1.4: always "Save as" - an unsaved capture starts in your captures folder with its usual name
+                var suggested = c.File ?? Naming.Unique(S.SaveFolderRoot, DateTime.Now, S.Format, File.Exists);
+                var dir = Path.GetDirectoryName(suggested); try { Directory.CreateDirectory(dir); } catch { }
+                var dlg = new Microsoft.Win32.SaveFileDialog { Filter = Naming.SaveFilter, FileName = Path.GetFileName(suggested), InitialDirectory = dir, FilterIndex = suggested.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ? 2 : 1 };
+                if (dlg.ShowDialog() != true) return;
+                var err = SaveImage(c.Picture, dlg.FileName);
+                if (err != null) { c.Note(err); return; }
+                LastFile = dlg.FileName;
+                if (c.File == null) { c.File = dlg.FileName; c.Note("Saved as " + Path.GetFileName(dlg.FileName)); } else c.Note("Saved a copy as " + Path.GetFileName(dlg.FileName));
             };
+            c.OnCopyPath = () => { var p = CopyPath(c.Picture, c.File); if (p == null) return; c.File = p; c.Note("Copied the path of " + Path.GetFileName(p) + "."); };
             c.OnEdit = () => { c.Close(); OpenEditor(c.Picture, c.File); };
             c.OnPin = () => { c.Close(); OpenPin(c.Picture); };
             c.OnOcr = () => { c.Note("Reading the text..."); RunOcr(c.Picture); };
@@ -588,7 +641,7 @@ namespace HallowCapture
             trayMenu.Items.Add(del);
             add("Scrolling capture", k["scroll"], () => StartCapture("scroll", 0));
             if (Recording) add("Stop recording", k["record"], StopRecording);
-            else add("Record a region (" + (S.RecordFormat == "gif" ? "GIF" : "MP4") + ", up to 60 s)", k["record"], () => StartCapture("record", 0));
+            else add("Record a region (" + RecordSummary + ")", k["record"], () => StartCapture("record", 0));
             add("Copy text from a region (OCR)", k["ocr"], () => StartCapture("ocr", 0));
             add("Pick a colour", k["color"], () => StartCapture("color", 0));
             trayMenu.Items.Add(new WF.ToolStripSeparator());
@@ -718,13 +771,14 @@ namespace HallowCapture
                 { "saveFolder", S.SaveFolderRoot }, { "format", S.Format }, { "autoCopy", S.AutoCopy }, { "autoSave", S.AutoSave },
                 { "maxItems", S.MaxItems }, { "maxDays", S.MaxDays }, { "trayHosted", hostedByHub }, { "look", Look.IsLight ? "light" : "dark" },
                 { "recording", Recording }, { "recordFormat", S.RecordFormat }, { "ocrSearch", S.OcrSearch }, { "discordLimitMb", S.DiscordLimitMb },
+                { "recordLimit", S.RecordLimit }, { "recordSound", S.RecordSound },   // 1.4: seconds (0 = no limit), sound on - settings only
                 { "lastCrash", Crash.Last().HasValue ? Family.Time(Crash.Last().Value) : null } });
         }
         DispatcherTimer statusSoon;
         public void WriteStatus(bool force)
         {
             if (SnapMode) return;
-            var key = Store.Items.Count + "|" + S.HistoryPaused + "|" + S.HistoryOn + "|" + S.Today(DateTime.Now) + "|" + string.Join(",", Keys.Values) + "|" + string.Join(",", TakenKeys) + "|" + hostedByHub + "|" + S.SaveFolderRoot + "|" + S.Format + S.AutoCopy + S.AutoSave + S.MaxItems + S.MaxDays + Look.IsLight + exiting + Recording + S.RecordFormat + S.OcrSearch + S.DiscordLimitMb;
+            var key = Store.Items.Count + "|" + S.HistoryPaused + "|" + S.HistoryOn + "|" + S.Today(DateTime.Now) + "|" + string.Join(",", Keys.Values) + "|" + string.Join(",", TakenKeys) + "|" + hostedByHub + "|" + S.SaveFolderRoot + "|" + S.Format + S.AutoCopy + S.AutoSave + S.MaxItems + S.MaxDays + Look.IsLight + exiting + Recording + S.RecordFormat + S.OcrSearch + S.DiscordLimitMb + S.RecordLimit + S.RecordSound;
             if (!force && key == lastStatus) return; lastStatus = key;
             if (statusSoon == null) { statusSoon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) }; statusSoon.Tick += (s, e) => { statusSoon.Stop(); var json = StatusJson(); new Thread(() => Family.WriteStatus(json)) { IsBackground = true }.Start(); }; }
             statusSoon.Stop(); statusSoon.Start();

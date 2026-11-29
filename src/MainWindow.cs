@@ -142,8 +142,8 @@ namespace HallowCapture
             tile("Window", "Click a window to capture it whole", "Click a window to capture it whole", "window", false);
             tile("Screen", "The screen the pointer is on", "The screen the pointer is on", "screen", false);
             tile("All screens", "Every monitor in one picture", "Every monitor in one picture", "all", false);
-            tile("Scrolling", "Scrolls down by itself, one long picture", "Pick a window or the part that scrolls - it scrolls down by itself and stitches one long picture (Esc stops)", "scroll", false);
-            tile("Record", (c.S.RecordFormat == "gif" ? "GIF" : "MP4") + ", up to 60 s, no sound", "Record a region to " + (c.S.RecordFormat == "gif" ? "GIF" : "MP4") + " - up to 60 seconds, no sound, never while a full-screen game runs", "record", false);
+            tile("Scrolling", "Scrolls down by itself, one long picture", "Pick a window or the part that scrolls - it scrolls down by itself and stitches one long picture (Stop on its small bar, or Esc, ends it)", "scroll", false);
+            tile("Record", c.RecordSummary, "Record a region to " + c.RecordSummary + " - a Stop button shows while it records; never while a full-screen game runs", "record", false);
             tile("Delayed", "A region after " + c.S.Delay + " seconds", "Opens the region capture after " + c.S.Delay + " seconds - time to open a menu", "delayed", false);
             tile("Text (OCR)", "Drag over text to copy it", "Drag over text to copy it (Windows' own OCR)", "ocr", false);
             tile("Colour", "Click any pixel for its #RRGGBB", "Click any pixel to copy its #RRGGBB", "color", false);
@@ -210,7 +210,7 @@ namespace HallowCapture
             a.Children.Add(Ui.Label("AFTER A CAPTURE"));
             a.Children.Add(Ui.Switch("Copy every capture to the clipboard", s.AutoCopy, v => { s.AutoCopy = v; c.SettingsChanged(); }));
             a.Children.Add(Ui.Switch("Save every capture to your captures folder", s.AutoSave, v => { s.AutoSave = v; c.SettingsChanged(); }));
-            a.Children.Add(Ui.Switch("Show the card after a capture (Copy, Save, Edit, Pin, OCR, Delete) - never over a full-screen game", s.ShowCard, v => { s.ShowCard = v; c.SettingsChanged(); }));
+            a.Children.Add(Ui.Switch("Show the card after a capture (Copy, Save as, Edit, Pin, Copy path, OCR, Delete) - never over a full-screen game", s.ShowCard, v => { s.ShowCard = v; c.SettingsChanged(); }));
             yield return Ui.Card(a);
 
             var f = new StackPanel();
@@ -251,7 +251,15 @@ namespace HallowCapture
             fo.Children.Add(Row("Delay", dl, null));
             var rf = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = new[] { "MP4 video", "GIF animation" }, SelectedIndex = s.RecordFormat == "gif" ? 1 : 0 };
             rf.SelectionChanged += (o, e) => { s.RecordFormat = rf.SelectedIndex == 1 ? "gif" : "mp4"; c.SettingsChanged(); };
-            fo.Children.Add(Row("Recordings", rf, "Up to 60 s, no sound, saved next to your captures. MP4 uses Windows' own H.264 encoder (GIF if it's missing)."));
+            fo.Children.Add(Row("Recordings", rf, "Saved next to your captures. MP4 uses Windows' own H.264 encoder (GIF if it's missing). Trim a recording or make a GIF of it from its card or the library."));
+            // 1.4: how long, and sound (MP4 only)
+            var len = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = new[] { "30 seconds", "1 minute", "5 minutes", "No limit" }, SelectedIndex = Math.Max(0, Array.IndexOf(CaptureSettings.RecordLimits, s.RecordLimit)) };
+            len.SelectionChanged += (o, e) => { s.RecordLimit = CaptureSettings.RecordLimits[Math.Max(0, len.SelectedIndex)]; c.SettingsChanged(); };
+            fo.Children.Add(Row("Length", len, "It stops by itself at this length - or any time with Stop on the small bar under the region (or the record key). No limit runs until you stop it."));
+            var snd = new StackPanel();
+            snd.Children.Add(Ui.Switch("System sound - what the PC plays", s.RecordSystemSound, v => { s.RecordSystemSound = v; c.SettingsChanged(); }));
+            snd.Children.Add(Ui.Switch("Microphone", s.RecordMic, v => { s.RecordMic = v; c.SettingsChanged(); }));
+            fo.Children.Add(Row("Sound", snd, "MP4 only (GIF has no sound). Uses Windows' own audio (the default speakers and microphone) and AAC encoder - nothing is installed, and it's off unless you turn it on."));
             // 1.2: Copy for Discord and the library's text search
             var dlim = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = Discord.Limits.Select(n => n + " MB" + (n == 10 ? " (free)" : n == 50 ? " (Nitro Basic)" : "")).ToList(), SelectedIndex = Math.Max(0, Array.IndexOf(Discord.Limits, s.DiscordLimitMb)) };
             dlim.SelectionChanged += (o, e) => { s.DiscordLimitMb = Discord.Limits[Math.Max(0, dlim.SelectedIndex)]; c.SettingsChanged(); };

@@ -149,6 +149,7 @@ namespace HallowCapture
         public Action<int> Progress;                // the height so far
         public int SettleMs = 160, MaxSteps = 400;
         public string Note;                         // why it stopped (shown to the user)
+        public volatile string StopNote;            // 1.4: what to say when StopRequested (the Stop bar sets "Stopped." - Esc keeps its own)
         public string MethodUsed;
         public Stitcher Stitch;
         public ScrollSession(IScrollTarget target) { t = target; }
@@ -162,7 +163,7 @@ namespace HallowCapture
             {
                 for (int step = 0; step < MaxSteps; step++)
                 {
-                    if (StopRequested()) { Note = "Stopped (Esc)."; break; }
+                    if (StopRequested()) { Note = StopNote ?? "Stopped (Esc)."; break; }
                     if (mi >= methods.Length) { Note = "This window ignores the scrolling Hallow Capture can send (some apps block synthetic scrolling) - this is only the visible part."; break; }
                     if (!t.Step(methods[mi], notches)) { mi++; continue; }
                     var f = Settle(last);
@@ -224,6 +225,7 @@ namespace HallowCapture
         }
         public int W { get { return r.W; } }
         public int H { get { return r.H; } }
+        public PxRect Region { get { return r; } }   // 1.4: where the Stop bar goes next to
         public string[] Methods { get { return new[] { "wheel", "lines", "input" }; } }
         public byte[] Grab() { return Img.Pixels(screen.Grab(r)); }
         public bool Step(string method, int notches)

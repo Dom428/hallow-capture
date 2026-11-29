@@ -3,6 +3,39 @@
 A better screenshot tool and a private clipboard history for Windows 11 - part of the Hallow family. One small exe
 (.NET Framework 4.8, built with the C# compiler that ships with Windows), runs in the tray or in Hallow Hub's one Hallow icon.
 
+## What's new in 1.4
+
+- **Editor: highlight box and text label** - the **highlight box** (M) lays a see-through colour over a part so it stands out
+  and stays readable (red picked = yellow, like the highlighter); the **text label** (L) is text on a filled, rounded background
+  in the colour (the text black or white, whichever reads). Next to crop, arrow, rectangle, highlighter, text, numbered steps,
+  blur and pixelate; every mark is one undo step and moves with a crop.
+- **Quick actions after a capture** - the card now has **Copy, Save as, Edit, Pin, Copy path**, OCR and Delete. Save as always
+  asks where (an unsaved capture starts in your captures folder); **Copy path** puts the file's full path in quotes on the
+  clipboard, like Windows' "Copy as path" (an unsaved capture is saved first). The recording card has Copy path too.
+- **Longer recordings with a visible Stop** - pick **30 s, 1 min (the default), 5 min or no limit** on the Screenshots page; the
+  small bar under the region shows the time against the limit and always has **Stop** (the record key stops it too).
+- **Sound in MP4 recordings (off by default)** - **system sound** (what the PC plays: WASAPI loopback on the default speakers)
+  and / or the **microphone** (the default one), through Windows' own Core Audio API from .NET with COM interop and encoded to
+  AAC by Media Foundation's own encoder in the same Sink Writer as the H.264 - nothing new is installed or downloaded. Windows
+  is asked for 48 kHz stereo float; when a device says no, its own format is converted and resampled here. Loopback sends
+  nothing while the PC is silent, so each source is padded with silence to keep pace with the video's clock (at most ~0.1 s
+  behind) and the two are mixed. A device that's missing or busy is left out and the card says so; GIF never has sound.
+- **Trim / GIF** (recording card, library) - a window with the picture at the handle you drag, a two-handle range bar (arrow keys
+  nudge, Shift for a second), and **Save video** (the part as a new MP4 with its sound - re-encoded with Media Foundation; a GIF
+  recording stays a GIF) or **Save GIF** with **10 / 15 / 20 / 25 fps** and a **width** (the recording's own, 1280, 960, 720, 640 -
+  the default - 480, 320) and a **size estimate** before you save (short parts are simply made; longer ones from three 1-second
+  samples). New files go next to the recording (`... (trimmed).mp4`, never over an existing file); **replacing the original**
+  is a switch, off by default, and sends it to the Recycle Bin. Cancel stops a save and removes the half-made file. MP4s now get
+  a key frame every 2 s so jumping into long recordings is quick.
+- **Scrolling capture: a clear Stop** - a small bar next to the part being scrolled shows how far it got ("Stitched 8,640 px")
+  with a **Stop** button that keeps everything stitched so far (Esc still works). Like the recording bar it never takes focus
+  and is never in the picture.
+- **Copy for Discord keeps the sound** of a recording when it has to be made smaller (the sound's bitrate is taken off the
+  picture's share).
+- Nothing is ever uploaded: no new network feature - every file stays on this PC. status.json gains `recordLimit` (seconds,
+  0 = no limit) and `recordSound` (settings only); every 1.3 field, key, setting, pipe command and menu id is unchanged, and
+  1.3 settings files load with 60 s and no sound.
+
 ## What's new in 1.3
 
 - **A cleaner, calmer look matching Hallow Hub 2.28.** The main window has semibold text tabs on top - **Capture**, **Screenshots**,
@@ -84,17 +117,20 @@ A better screenshot tool and a private clipboard history for Windows 11 - part o
   and tooltips).
 - **After a capture** - copied to the clipboard and saved (both on by default) as PNG (or JPG) to
   `%USERPROFILE%\Hallow Captures\yyyy-MM\Capture yyyy-MM-dd HH-mm-ss.png`. A card bottom-right (never takes focus, hides after
-  8 s) has **Copy, Save, Edit, Pin, OCR, Delete** (Recycle Bin).
+  8 s) has **Copy, Save as, Edit, Pin, Copy path, OCR, Delete** (Recycle Bin).
 - **Scrolling** - drag over the part that scrolls (or click a window). Scroll steps are sent as `WM_MOUSEWHEEL` to the window under
   the region first, then `WM_VSCROLL` (line down), and only if the page still doesn't move, real wheel input (`SendInput`) with the
   pointer over the region (put back afterwards). The step size adapts so views overlap by about half. A notice says how far it got
-  (never part of the picture: it's excluded from captures).
-- **Record** - drag a region, click a window or press Enter for the screen; MP4 (30 fps, H.264) or GIF (15 fps) in Settings.
+  (never part of the picture: it's excluded from captures). 1.4: a small bar next to the region shows the height so far and
+  has a **Stop** button (keeps what's stitched); Esc works too.
+- **Record** - drag a region, click a window or press Enter for the screen; MP4 (30 fps, H.264, optionally with system sound and /
+  or the microphone as AAC - 1.4) or GIF (15 fps) in Settings, for 30 s, 1 min, 5 min or with no limit (1.4).
   Saved as `Recording yyyy-MM-dd HH-mm-ss.mp4` / `.gif` next to your captures. Odd sizes are made even (H.264 needs it) and
   regions over 3840 x 2160 are halved. The pointer is drawn in. If the PC falls behind, frames are skipped (the card says so).
-  Press the record key again or Stop to finish.
-- **Editor** - crop, arrow, rectangle, highlighter, text, numbered step markers, blur and pixelate, six colours, undo / redo,
-  copy, save, save as, pin, and **Hide e-mails / numbers** (quick redact, above). Keys: C A R H T N B P for the tools, Ctrl+Z / Ctrl+Y, Ctrl+C, Ctrl+S.
+  Press the record key again or Stop to finish. The card has Play, Show in folder, Copy file, Copy path, Delete, **Trim / GIF**
+  and Copy for Discord.
+- **Editor** - crop, arrow, rectangle, highlight box, highlighter, text, text label, numbered step markers, blur and pixelate, six colours, undo / redo,
+  copy, save, save as, pin, and **Hide e-mails / numbers** (quick redact, above). Keys: C A R M H T L N B P for the tools, Ctrl+Z / Ctrl+Y, Ctrl+C, Ctrl+S.
   Blur and pixelate change the pixels themselves (each block becomes its average; blur pixelates first and then smooths), so the
   saved PNG has no way back. **Save** writes over the capture file, so the hidden parts are gone from disk too.
 - **Pin** - an always-on-top borderless picture: drag it, scroll to zoom, Esc or double-click closes, right-click to copy.
@@ -183,7 +219,7 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
 
 - **status.json** in `%APPDATA%\HallowCapture`: `app, version, updated, running, capturesToday, historyCount, pinnedCount, historyOn,
   paused, hotkeys {action: key}, hotkeysTaken, saveFolder, format, autoCopy, autoSave, maxItems, maxDays, trayHosted, look, recording,
-  recordFormat, ocrSearch, discordLimitMb, lastCrash`.
+  recordFormat, ocrSearch, discordLimitMb, recordLimit, recordSound, lastCrash` (1.4: `recordLimit` in seconds, 0 = no limit).
   Counts and settings only - no clipboard content, no text read from pictures, no file path except the save folder.
 - **Hub's one Hallow icon** ("Use the Hallow icon", on): Capture asks Hub `tray-host` every 5 s and hides its own icon while Hub
   hosts; balloons go through Hub's `notify Capture\t<title>\t<text>`.
@@ -232,9 +268,18 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
   that shifts content, "sticky" bars that appear only after scrolling starts) can stitch badly or stop early ("the views no longer
   overlapped" - everything up to there is kept). Pages made of identical repeating rows can, rarely, stitch at the wrong place.
   It scrolls the window down and leaves it there. Long pictures stop at 20 000 px.
-- **Recording**: no sound (on purpose - keep it simple), up to 60 s, MP4 at up to 30 fps / GIF at 15 fps; big regions on a busy PC
+- **Recording**: 30 s / 1 min / 5 min / no limit, MP4 at up to 30 fps / GIF at 15 fps; big regions on a busy PC
   skip frames. GIF has 256 colours per frame, so photos and gradients band - use MP4 for those. Exclusive full-screen games are
   never recorded (use Hallow Clips). DRM-protected video shows black, like in any screenshot.
+- **Sound (1.4)** records the **default** speakers / microphone at the time the recording starts (switching devices mid-way
+  isn't followed); with more than two speaker channels only front left / right are kept. It was built and tested with a
+  made-up tone through the same mixer, AAC encoder and file (tests never open a real device), so the real-device part (WASAPI
+  loopback and microphone) is **not verified on real hardware here** - if a device won't open, the recording carries on
+  without it and the card says which. Apps that protect their audio (some DRM players) give silence in loopback.
+- **Trim / GIF (1.4)** re-encodes the part (H.264 + AAC, or our GIF encoder), so it takes a few seconds to a minute for long
+  parts and the picture isn't bit-for-bit the original. Cuts land on frames (1/30 s for MP4); the trim window's picture for a
+  position is the nearest frame. The GIF size is an estimate (within a rough ±40 % on busy content - short parts are exact).
+  Recordings made before 1.4 have fewer key frames, so moving around in long ones is slower.
 - **Quick redact** only finds what Windows' OCR can read (small, stylised or low-contrast text may be missed) - check the preview
   and use Blur / Pixelate for anything else. It's tuned for e-mail addresses, phone numbers and 6+ digit numbers; names and
   street addresses aren't detected.
@@ -268,7 +313,10 @@ never save a picture of the real screen (a made-up desktop and an off-screen tes
 read back with WPF's GIF decoder and Media Foundation's Source Reader; test-mode recordings film the made-up screen), and delete
 every file they write. 1.2: the library is tested on generated pictures and videos in the test folder, "Delete" goes to a fake bin
 (`<testdir>\recycled`) in test mode - never the real Recycle Bin - and Hallow Paint is never started (a made-up exe path stands in).
-Icons: `tools\gen-icons.ps1` copies Font Awesome Free path data from the sibling apps' `Icons.g.cs` (nothing downloaded) plus four
+1.4: sound is tested with a made-up tone source (`ToneSource`) through the real mixer, AAC encoder and MP4 - no audio device is
+ever opened (test-mode recordings with sound use the tone too); trim, GIF export and the estimate run on generated MP4 / GIF files
+in the test folder; the trim window, the Stop bars and the cards are built with made-up hosts and never shown.
+Icons: `tools\gen-icons.ps1` copies Font Awesome Free path data from the sibling apps' `Icons.g.cs` (nothing downloaded) plus six
 hand-drawn tool shapes; `tools\make-icon.ps1` draws `src\hallow.ico`.
 
 Icons: Font Awesome Free 7.3.1 by Fonticons, Inc. - CC BY 4.0 (`FontAwesome-LICENSE.txt`).

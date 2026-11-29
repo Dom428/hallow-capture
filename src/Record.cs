@@ -1,10 +1,11 @@
-// Hallow Capture - short screen recordings (a region, up to 60 s, no sound) to MP4 or GIF.
+// Hallow Capture - screen recordings of a region to MP4 or GIF: 30 s, 1 min (the default), 5 min or no limit (1.4), MP4 optionally
+// with sound (system sound and / or the microphone - see Audio.cs; AAC by Media Foundation's own encoder).
 //   MP4: Windows' own Media Foundation (Sink Writer -> H.264 in an .mp4), driven from .NET 4.8 through COM interop. If Media Foundation
 //   or its H.264 encoder isn't there (Windows "N" editions without the Media Feature Pack), the recording falls back to GIF and says so.
 //   GIF: our own encoder - a palette per frame (median cut over 15-bit colours), only the part that changed since the last frame is
 //   written, real frame timing in the delays (hundredths of a second, no drift), loops forever.
 //   Recorder: grabs the region on a background thread (GDI, with the mouse pointer drawn in), hands frames to the encoder thread; if
-//   the encoder falls behind, frames are dropped (the previous one just stays longer). It stops by itself at 60 s, and at once when a
+//   the encoder falls behind, frames are dropped (the previous one just stays longer). It stops by itself at its limit, and at once when a
 //   full-screen game comes to the front (never records a game).
 using System;
 using System.Collections.Concurrent;
@@ -172,10 +173,18 @@ namespace HallowCapture
     {
         readonly int w, h, fps; IMFSinkWriter writer; int stream; bool started, finished;
         public int FramesWritten { get; private set; }
+        // 1.4: an optional AAC sound track - 16-bit PCM in (AudioRate, AudioChannels); written from the audio thread, so every call
+        // into the Sink Writer holds `gate`
+        int audioStream = -1; public readonly int AudioRate, AudioChannels; public long AudioFrames { get; private set; }
+        readonly object gate = new object();
+        public bool HasAudio { get { return audioStream >= 0; } }
         public Mp4Writer(string path, int width, int height, int framesPerSecond) : this(path, width, height, framesPerSecond, 0) { }
-        // bitrate 0 = picked from the size (recordings); "Copy for Discord" asks for a bitrate that fits its size limit
-        public Mp4Writer(string path, int width, int height, int framesPerSecond, int bitrate)
+        public Mp4Writer(string path, int width, int height, int framesPerSecond, int bitrate) : this(path, width, height, framesPerSecond, bitrate, 0, 0) { }
+        // bitrate 0 = picked from the size (recordings); "Copy for Discord" asks for a bitrate that fits its size limit.
+        // audioRate 0 = no sound; else 44100 or 48000 Hz, 1 or 2 channels (what Windows' AAC encoder takes)
+        public Mp4Writer(string path, int width, int height, int framesPerSecond, int bitrate, int audioRate, int audioChannels)
         {
+            AudioRate = audioRate; AudioChannels = audioChannels;
             w = width; h = height; fps = framesPerSecond;
             if ((w & 1) != 0 || (h & 1) != 0) throw new ArgumentException("MP4 needs an even width and height");
             MF.Check(MF.MFStartup(0x00020070, 0)); started = true;
@@ -195,14 +204,63 @@ namespace HallowCapture
                 i.SetGUID(MF.MF_MT_MAJOR_TYPE, MF.MFMediaType_Video); i.SetGUID(MF.MF_MT_SUBTYPE, MF.MFVideoFormat_RGB32);
                 i.SetUINT32(MF.MF_MT_INTERLACE_MODE, 2); i.SetUINT64(MF.MF_MT_FRAME_SIZE, Pack(w, h)); i.SetUINT64(MF.MF_MT_FRAME_RATE, Pack(fps, 1)); i.SetUINT64(MF.MF_MT_PIXEL_ASPECT_RATIO, Pack(1, 1));
                 i.SetUINT32(MF.MF_MT_DEFAULT_STRIDE, w * 4);   // top-down rows, like our frames
-                MF.Check(writer.SetInputMediaType(stream, i, null));
+                // 1.4: a key frame every 2 seconds, so trimming and the trim window's pictures can jump into long recordings quickly
+                IMFAttributes enc; MF.Check(MF.MFCreateAttributes(out enc, 1));
+                try { enc.SetUINT32(MF.CODECAPI_AVEncMPVGOPSize, Math.Max(1, fps * 2)); MF.Check(writer.SetInputMediaType(stream, i, enc)); }
+                finally { Marshal.ReleaseComObject(enc); }
             }
             finally { Marshal.ReleaseComObject(i); }
+            if (audioRate > 0) AddAudioStream();
             MF.Check(writer.BeginWriting());
+        }
+        void AddAudioStream()
+        {
+            IMFMediaType o; MF.Check(MF.MFCreateMediaType(out o));
+            try
+            {
+                o.SetGUID(MF.MF_MT_MAJOR_TYPE, MF.MFMediaType_Audio); o.SetGUID(MF.MF_MT_SUBTYPE, MF.MFAudioFormat_AAC);
+                o.SetUINT32(MF.MF_MT_AUDIO_BITS_PER_SAMPLE, 16); o.SetUINT32(MF.MF_MT_AUDIO_SAMPLES_PER_SECOND, AudioRate); o.SetUINT32(MF.MF_MT_AUDIO_NUM_CHANNELS, AudioChannels);
+                o.SetUINT32(MF.MF_MT_AUDIO_AVG_BYTES_PER_SECOND, AudioChannels > 1 ? 20000 : 12000);   // 160 / 96 kbit/s
+                MF.Check(writer.AddStream(o, out audioStream));
+            }
+            finally { Marshal.ReleaseComObject(o); }
+            IMFMediaType i; MF.Check(MF.MFCreateMediaType(out i));
+            try
+            {
+                i.SetGUID(MF.MF_MT_MAJOR_TYPE, MF.MFMediaType_Audio); i.SetGUID(MF.MF_MT_SUBTYPE, MF.MFAudioFormat_PCM);
+                i.SetUINT32(MF.MF_MT_AUDIO_BITS_PER_SAMPLE, 16); i.SetUINT32(MF.MF_MT_AUDIO_SAMPLES_PER_SECOND, AudioRate); i.SetUINT32(MF.MF_MT_AUDIO_NUM_CHANNELS, AudioChannels);
+                i.SetUINT32(MF.MF_MT_AUDIO_BLOCK_ALIGNMENT, AudioChannels * 2); i.SetUINT32(MF.MF_MT_AUDIO_AVG_BYTES_PER_SECOND, AudioRate * AudioChannels * 2);
+                MF.Check(writer.SetInputMediaType(audioStream, i, null));
+            }
+            finally { Marshal.ReleaseComObject(i); }
+        }
+        // the next `frames` of sound (interleaved 16-bit), right after the ones already written
+        public void AddAudio(short[] pcm, int frames)
+        {
+            if (audioStream < 0 || frames <= 0) return;
+            lock (gate)
+            {
+                if (finished) return;
+                int bytes = frames * AudioChannels * 2;
+                IMFMediaBuffer buf; MF.Check(MF.MFCreateMemoryBuffer(bytes, out buf));
+                IMFSample smp = null;
+                try
+                {
+                    IntPtr p; int max, cur; MF.Check(buf.Lock(out p, out max, out cur));
+                    try { Marshal.Copy(pcm, 0, p, frames * AudioChannels); } finally { buf.Unlock(); }
+                    buf.SetCurrentLength(bytes);
+                    MF.Check(MF.MFCreateSample(out smp));
+                    smp.AddBuffer(buf); smp.SetSampleTime(AudioFrames * 10000000L / AudioRate); smp.SetSampleDuration(frames * 10000000L / AudioRate);
+                    MF.Check(writer.WriteSample(audioStream, smp));
+                    AudioFrames += frames;
+                }
+                finally { if (smp != null) Marshal.ReleaseComObject(smp); Marshal.ReleaseComObject(buf); }
+            }
         }
         static long Pack(int hi, int lo) { return ((long)hi << 32) | (uint)lo; }
         long lastTicks = -1;
-        public void Add(byte[] px, long ms)
+        public void Add(byte[] px, long ms) { lock (gate) AddFrame(px, ms); }
+        void AddFrame(byte[] px, long ms)
         {
             long t = ms * 10000; if (t <= lastTicks) t = lastTicks + 1; lastTicks = t;
             IMFMediaBuffer buf; MF.Check(MF.MFCreateMemoryBuffer(w * h * 4, out buf));
@@ -221,8 +279,17 @@ namespace HallowCapture
         }
         public void Finish(long endMs)
         {
-            if (finished) return; finished = true;
-            if (writer != null) { MF.Check(writer.DoFinalize()); }
+            // the sound track runs to the end too (silence where nothing was written - e.g. a quiet PC, or sound that failed)
+            if (audioStream >= 0)
+            {
+                long want = endMs * AudioRate / 1000;
+                while (AudioFrames < want) { int n = (int)Math.Min(AudioRate, want - AudioFrames); AddAudio(new short[n * AudioChannels], n); }
+            }
+            lock (gate)
+            {
+                if (finished) return; finished = true;
+                if (writer != null) { MF.Check(writer.DoFinalize()); }
+            }
         }
         public void Dispose()
         {
@@ -257,6 +324,28 @@ namespace HallowCapture
         [DllImport("mfreadwrite.dll", CharSet = CharSet.Unicode)] public static extern int MFCreateSinkWriterFromURL(string url, IntPtr byteStream, IMFAttributes attrs, out IMFSinkWriter w);
         [DllImport("mfreadwrite.dll", CharSet = CharSet.Unicode)] public static extern int MFCreateSourceReaderFromURL(string url, IMFAttributes attrs, out IMFSourceReader r);
         public static void Check(int hr) { if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
+        // ---- 1.4: sound (AAC in the MP4, PCM in and out) and seeking for trim
+        public static readonly Guid MFMediaType_Audio = new Guid("73647561-0000-0010-8000-00AA00389B71");
+        public static readonly Guid MFAudioFormat_AAC = new Guid("00001610-0000-0010-8000-00AA00389B71");
+        public static readonly Guid MFAudioFormat_PCM = new Guid("00000001-0000-0010-8000-00AA00389B71");
+        public static readonly Guid MF_MT_AUDIO_NUM_CHANNELS = new Guid("37e48bf5-645e-4c5b-89de-ada9e29b696a");
+        public static readonly Guid MF_MT_AUDIO_SAMPLES_PER_SECOND = new Guid("5faeeae7-0290-4c31-9e8a-c534f68d9dba");
+        public static readonly Guid MF_MT_AUDIO_AVG_BYTES_PER_SECOND = new Guid("1aab75c8-cfef-451c-ab95-ac034b8e1731");
+        public static readonly Guid MF_MT_AUDIO_BLOCK_ALIGNMENT = new Guid("322de230-9eeb-43bd-ab7a-ff412251541d");
+        public static readonly Guid MF_MT_AUDIO_BITS_PER_SAMPLE = new Guid("f2deb57f-40fa-4764-aa33-ed4f2d1ff669");
+        public static readonly Guid CODECAPI_AVEncMPVGOPSize = new Guid("95f31b26-95a4-41aa-9303-246a7fc6eef1");
+        public const int FirstVideo = -4, FirstAudio = -3;   // MF_SOURCE_READER_FIRST_VIDEO_STREAM / _AUDIO_STREAM
+        public static void Seek(IMFSourceReader r, long ms)
+        {
+            var pv = Marshal.AllocCoTaskMem(24);
+            try
+            {
+                for (int i = 0; i < 24; i++) Marshal.WriteByte(pv, i, 0);
+                Marshal.WriteInt16(pv, 0, 20); Marshal.WriteInt64(pv, 8, Math.Max(0, ms) * 10000);   // VT_I8, 100 ns units
+                Check(r.SetCurrentPosition(Guid.Empty, pv));
+            }
+            finally { Marshal.FreeCoTaskMem(pv); }
+        }
 
         // can this PC write MP4? (Media Foundation and an H.264 encoder) - tried once with a tiny file in the temp folder
         static bool? available;
@@ -361,7 +450,7 @@ namespace HallowCapture
         void GetNativeMediaType();
         [PreserveSig] int GetCurrentMediaType(int stream, out IMFMediaType t);
         [PreserveSig] int SetCurrentMediaType(int stream, IntPtr reserved, IMFMediaType t);
-        void SetCurrentPosition();
+        [PreserveSig] int SetCurrentPosition([In, MarshalAs(UnmanagedType.LPStruct)] Guid timeFormat, IntPtr propVariant);   // 1.4: trim
         [PreserveSig] int ReadSample(int stream, int flags, out int actual, out int streamFlags, out long timestamp, out IMFSample sample);
         void Flush(); void GetServiceForStream();
         [PreserveSig] int GetPresentationAttribute(int stream, [In, MarshalAs(UnmanagedType.LPStruct)] Guid key, IntPtr propVariant);
@@ -444,7 +533,7 @@ namespace HallowCapture
                 while (!stop)
                 {
                     long now = sw.ElapsedMilliseconds;
-                    if (now >= MaxMs) { Stop("the 60-second limit"); break; }
+                    if (now >= MaxMs) { Stop(MaxMs < 1000 ? "the time limit" : "the " + CaptureSettings.LimitText(MaxMs / 1000) + " limit"); break; }
                     if (now - lastGameCheck >= 1000) { lastGameCheck = now; if (GameInFront()) { Stop("a full-screen game came to the front"); break; } }
                     byte[] f; if (!pool.TryTake(out f)) f = new byte[w * h * 4];
                     grab(f); Grabbed++;
@@ -462,13 +551,23 @@ namespace HallowCapture
             try
             {
                 try { writer = makeWriter(); } catch (Exception e) { Error = "Couldn't start the recording file: " + e.Message; stop = true; }
+                // 1.4: the sound starts with the file (only an MP4 writer that has a sound track takes it)
+                var mp4 = writer as Mp4Writer;
+                if (Audio != null)
+                {
+                    if (Error == null && mp4 != null && mp4.HasAudio && Audio.Count > 0) Audio.Begin(() => sw.ElapsedMilliseconds, (pcm, n) => mp4.AddAudio(pcm, n));
+                    else { Audio.Dispose(); Audio = null; }
+                }
                 foreach (var t in queue.GetConsumingEnumerable()) { if (Error == null) { try { writer.Add(t.Item1, t.Item2); } catch (Exception e) { Error = "Couldn't write the recording: " + e.Message; stop = true; } } pool.Add(t.Item1); }
                 if (capT != null) capT.Join(2000);
-                if (Error == null) writer.Finish(sw.ElapsedMilliseconds);
+                long end = sw.ElapsedMilliseconds;
+                if (Audio != null) Audio.End(end);
+                if (Error == null) writer.Finish(end);
             }
             catch (Exception e) { if (Error == null) Error = "Couldn't finish the recording: " + e.Message; }
-            finally { sw.Stop(); try { if (writer != null) writer.Dispose(); } catch { } var f = Finished; if (f != null) f(this); }
+            finally { sw.Stop(); if (Audio != null) Audio.Dispose(); try { if (writer != null) writer.Dispose(); } catch { } var f = Finished; if (f != null) f(this); }
         }
+        public AudioCapture Audio;   // 1.4: system sound / microphone (MP4 only), already opened; null = no sound
 
         // the size to record: even (H.264 needs it) and at most 3840 x 2160 (bigger regions are halved)
         public static void FrameSize(PxRect r, out int w, out int h, out int scale)

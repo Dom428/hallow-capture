@@ -1,4 +1,5 @@
-// Hallow Capture - the editor: crop, arrow, rectangle, highlighter, text, numbered steps, blur and pixelate, undo / redo, copy / save.
+// Hallow Capture - the editor: crop, arrow, rectangle, highlight box, highlighter, text, text label (text on a filled background),
+// numbered steps, blur and pixelate, undo / redo, copy / save.
 // Blur and pixelate change the picture's pixels themselves (each block is replaced by its average - the detail is gone, not hidden
 // under a layer), so the saved PNG can't be "un-blurred". Saving over the capture file replaces the original on disk.
 using System;
@@ -70,7 +71,7 @@ namespace HallowCapture
 
     public class Annot
     {
-        public string Kind;   // arrow | rect | highlight | text | step
+        public string Kind;   // arrow | rect | box | highlight | text | label | step   (1.4: box = a see-through filled box, label = text on a filled background)
         public Color Color;
         public double X1, Y1, X2, Y2;
         public List<Point> Points;
@@ -85,6 +86,20 @@ namespace HallowCapture
         {
             double t = Thick(Size); var br = new SolidColorBrush(Color); br.Freeze();
             if (Kind == "rect") { dc.DrawRectangle(null, new Pen(br, t) { LineJoin = PenLineJoin.Round }, new Rect(new Point(X1, Y1), new Point(X2, Y2))); return; }
+            if (Kind == "box")
+            {
+                // 1.4: a highlight box - the colour laid over the part like a marker, the picture still shows through
+                var fb = new SolidColorBrush(Color.FromArgb(BoxAlpha, Color.R, Color.G, Color.B)); fb.Freeze();
+                dc.DrawRoundedRectangle(fb, null, new Rect(new Point(X1, Y1), new Point(X2, Y2)), t, t); return;
+            }
+            if (Kind == "label" && !string.IsNullOrEmpty(Text))
+            {
+                // 1.4: text on a filled, rounded background in the colour (the text black or white, whichever reads)
+                var ft = Img.Text(Text, 14 + t * 3, Lum(Color) > 0.6 ? Brushes.Black : Brushes.White, true);
+                var r = LabelRect(ft.Width, ft.Height, t);
+                dc.DrawRoundedRectangle(br, null, r, t * 1.6, t * 1.6);
+                dc.DrawText(ft, new Point(r.X + LabelPad(t), r.Y + LabelPad(t) / 2)); return;
+            }
             if (Kind == "arrow")
             {
                 var a = new Point(X1, Y1); var b = new Point(X2, Y2); var v = b - a; if (v.Length < 1) return; v.Normalize();
@@ -116,7 +131,10 @@ namespace HallowCapture
                 dc.DrawText(ft, new Point(c.X - ft.Width / 2, c.Y - ft.Height / 2));
             }
         }
-        static double Lum(Color c) { return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255; }
+        public static double Lum(Color c) { return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255; }
+        public const byte BoxAlpha = 0x60;
+        public static double LabelPad(double t) { return 6 + t * 1.5; }
+        public Rect LabelRect(double textW, double textH, double t) { var p = LabelPad(t); return new Rect(X1, Y1, textW + p * 2, textH + p); }
     }
 
     public class EditState { public byte[] Px; public int W, H; public List<Annot> Annots = new List<Annot>(); }
@@ -180,16 +198,19 @@ namespace HallowCapture
         readonly Viewbox view = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
         readonly Dictionary<string, ToggleButton> toolBtns = new Dictionary<string, ToggleButton>();
         readonly List<Border> swatches = new List<Border>();
-        Button undoBtn, redoBtn; TextBlock status; TextBox typing; Point typingAt;
+        Button undoBtn, redoBtn; TextBlock status; TextBox typing; Point typingAt; bool typingLabel;
         Point start; bool down; List<Point> stroke; UIElement preview;
         public static readonly Color[] Colours = { Color.FromRgb(0xF0, 0x3E, 0x3E), Color.FromRgb(0xFF, 0xC8, 0x2E), Color.FromRgb(0x2E, 0xC4, 0x6A), Color.FromRgb(0x3B, 0x8B, 0xF0), Color.FromRgb(0xFF, 0xFF, 0xFF), Color.FromRgb(0x14, 0x10, 0x1A) };
-        static readonly string[] Tools = { "crop", "arrow", "rect", "highlight", "text", "step", "blur", "pixelate" };
-        static string ToolLabel(string t) { switch (t) { case "crop": return "Crop"; case "arrow": return "Arrow"; case "rect": return "Rectangle"; case "highlight": return "Highlighter"; case "text": return "Text"; case "step": return "Step"; case "blur": return "Blur"; default: return "Pixelate"; } }
+        public static readonly string[] Tools = { "crop", "arrow", "rect", "box", "highlight", "text", "label", "step", "blur", "pixelate" };
+        static string ToolLabel(string t) { switch (t) { case "crop": return "Crop"; case "arrow": return "Arrow"; case "rect": return "Rectangle"; case "box": return "Highlight box"; case "highlight": return "Highlighter"; case "text": return "Text"; case "label": return "Text label"; case "step": return "Step"; case "blur": return "Blur"; default: return "Pixelate"; } }
+        // the one-letter keys for the tools (1.4: M = highlight box, L = text label)
+        public static readonly Dictionary<Key, string> ToolKeys = new Dictionary<Key, string> { { Key.C, "crop" }, { Key.A, "arrow" }, { Key.R, "rect" }, { Key.M, "box" }, { Key.H, "highlight" }, { Key.T, "text" }, { Key.L, "label" }, { Key.N, "step" }, { Key.B, "blur" }, { Key.P, "pixelate" } };
         static string ToolTipFor(string t)
         {
             switch (t)
             {
                 case "crop": return "Crop (C): drag the part to keep"; case "arrow": return "Arrow (A)"; case "rect": return "Rectangle (R)"; case "highlight": return "Highlighter (H)";
+                case "box": return "Highlight box (M): drag over what to point out - it stays readable"; case "label": return "Text label (L): click, type, Enter - text on a filled background";
                 case "text": return "Text (T): click, type, Enter"; case "step": return "Numbered step (N): click to place 1, 2, 3...";
                 case "blur": return "Blur (B): drag over what to hide - permanent in the saved picture"; default: return "Pixelate (P): drag over what to hide - permanent in the saved picture";
             }
@@ -234,7 +255,7 @@ namespace HallowCapture
             {
                 var tb = new ToggleButton { Content = ToolLabel(t), Tag = "icon", Style = Ui.St("Tool"), Padding = new Thickness(10, 9, 10, 9), Margin = new Thickness(0, 0, 2, 0), ToolTip = ToolTipFor(t) };
                 var name = t; tb.Click += (s, e) => SetTool(name); toolBtns[t] = tb; left.Children.Add(tb);
-                if (t == "crop") left.Children.Add(Gap());
+                if (t == "crop" || t == "step") left.Children.Add(Gap());   // 1.4: crop | the marks | the two that hide things
             }
             left.Children.Add(Gap());
             foreach (var c in Colours)
@@ -264,6 +285,8 @@ namespace HallowCapture
         {
             if (hide == null) return; bool n = w < 1080;
             foreach (var b in new[] { hide, copy }) { b.Tag = n ? "icon" : null; b.Padding = n ? new Thickness(8, 7, 8, 7) : new Thickness(10, 6, 10, 6); }
+            // 1.4: ten tools - a little tighter when narrow so the bar still fits at the minimum width
+            foreach (var tb in toolBtns.Values) tb.Padding = w < 1000 ? new Thickness(7, 9, 7, 9) : new Thickness(10, 9, 10, 9);
         }
         static FrameworkElement Gap() { return new Border { Width = 1, Height = 18, Background = Ui.Res("Line"), Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center }; }
         void MarkSwatch() { for (int i = 0; i < swatches.Count; i++) swatches[i].BorderBrush = Colours[i] == color ? Accent.Brush : Ui.Res("Line"); }
@@ -271,7 +294,7 @@ namespace HallowCapture
         {
             CommitText(); tool = t;
             foreach (var kv in toolBtns) kv.Value.IsChecked = kv.Key == t;
-            surface.Cursor = t == "text" ? Cursors.IBeam : Cursors.Cross;
+            surface.Cursor = t == "text" || t == "label" ? Cursors.IBeam : Cursors.Cross;
             Hint();
         }
         void Hint()
@@ -361,7 +384,7 @@ namespace HallowCapture
             if (typing != null) { CommitText(); return; }
             start = Pos(e); down = true; surface.CaptureMouse();
             if (tool == "step") { down = false; surface.ReleaseMouseCapture(); Doc.Add(new Annot { Kind = "step", Color = color, X1 = start.X, Y1 = start.Y, Number = Doc.NextStep }); return; }
-            if (tool == "text") { down = false; surface.ReleaseMouseCapture(); StartText(start, ""); return; }
+            if (tool == "text" || tool == "label") { down = false; surface.ReleaseMouseCapture(); StartText(start, ""); return; }
             if (tool == "highlight") stroke = new List<Point> { start };
         }
         void Move(object s, MouseEventArgs e) { if (!down) return; ShowPreview(start, Pos(e)); }
@@ -380,6 +403,7 @@ namespace HallowCapture
             {
                 case "arrow": if ((b - a).Length > 6) Doc.Add(new Annot { Kind = "arrow", Color = color, X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y }); break;
                 case "rect": if (r.W > 3 && r.H > 3) Doc.Add(new Annot { Kind = "rect", Color = color, X1 = r.X, Y1 = r.Y, X2 = r.Right, Y2 = r.Bottom }); break;
+                case "box": if (r.W > 3 && r.H > 3) Doc.Add(new Annot { Kind = "box", Color = BoxColor, X1 = r.X, Y1 = r.Y, X2 = r.Right, Y2 = r.Bottom }); break;
                 case "highlight": if (pts != null && pts.Count > 0) { if (pts.Count == 1) pts.Add(new Point(pts[0].X + 1, pts[0].Y)); Doc.Add(new Annot { Kind = "highlight", Color = color == Colours[0] ? Colours[1] : color, Points = pts }); } break;
                 case "crop": if (r.W > 4 && r.H > 4) Doc.Crop(r); break;
                 case "blur": if (r.W > 2 && r.H > 2) Doc.Blur(r); break;
@@ -393,6 +417,7 @@ namespace HallowCapture
             if (tool == "highlight" && stroke != null) { stroke.Add(b); var pl = new Polyline { Points = new PointCollection(stroke), Stroke = new SolidColorBrush(Color.FromArgb(0x70, (color == Colours[0] ? Colours[1] : color).R, (color == Colours[0] ? Colours[1] : color).G, (color == Colours[0] ? Colours[1] : color).B)), StrokeThickness = t * 6, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round }; preview = pl; }
             else if (tool == "arrow") preview = new Line { X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y, Stroke = br, StrokeThickness = t, StrokeEndLineCap = PenLineCap.Triangle };
             else if (tool == "rect") { var r = new Rectangle { Width = rect.Width, Height = rect.Height, Stroke = br, StrokeThickness = t }; Canvas.SetLeft(r, rect.X); Canvas.SetTop(r, rect.Y); preview = r; }
+            else if (tool == "box") { var bc = BoxColor; var r = new Rectangle { Width = rect.Width, Height = rect.Height, RadiusX = t, RadiusY = t, Fill = new SolidColorBrush(Color.FromArgb(Annot.BoxAlpha, bc.R, bc.G, bc.B)) }; Canvas.SetLeft(r, rect.X); Canvas.SetTop(r, rect.Y); preview = r; }
             else if (tool == "crop")
             {
                 var full = new RectangleGeometry(new Rect(0, 0, Doc.Cur.W, Doc.Cur.H));
@@ -407,12 +432,17 @@ namespace HallowCapture
             if (preview != null) live.Children.Add(preview);
         }
         void ClearPreview() { if (preview != null) live.Children.Remove(preview); preview = null; }
+        // the highlight box (like the highlighter) uses yellow when red is picked (red over text is hard to read)
+        Color BoxColor { get { return color == Colours[0] ? Colours[1] : color; } }
+        public void SetColor(Color c) { color = c; MarkSwatch(); }
 
         public void StartText(Point at, string initial)
         {
             CommitText();
-            typingAt = at;
-            typing = new TextBox { Text = initial, MinWidth = 120, FontSize = 14 + Annot.Thick(Doc.SizeFactor) * 3, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(color), Background = new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1), AcceptsReturn = true, Padding = new Thickness(0), CaretBrush = Accent.Brush };
+            typingAt = at; typingLabel = tool == "label";
+            double tt = Annot.Thick(Doc.SizeFactor), pad = Annot.LabelPad(tt);
+            var onLabel = Annot.Lum(color) > 0.6 ? Brushes.Black : Brushes.White;   // 1.4: a label is typed on its own colour
+            typing = new TextBox { Text = initial, MinWidth = 120, FontSize = 14 + tt * 3, FontWeight = FontWeights.SemiBold, Foreground = typingLabel ? onLabel : new SolidColorBrush(color), Background = typingLabel ? new SolidColorBrush(color) : new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1), AcceptsReturn = true, Padding = typingLabel ? new Thickness(pad - 1, pad / 2 - 1, pad - 1, pad / 2 - 1) : new Thickness(0), CaretBrush = typingLabel ? onLabel : Accent.Brush };
             Canvas.SetLeft(typing, at.X); Canvas.SetTop(typing, at.Y); live.Children.Add(typing);
             typing.PreviewKeyDown += (s, e) =>
             {
@@ -424,7 +454,7 @@ namespace HallowCapture
         void CommitText()
         {
             if (typing == null) return; var tb = typing; typing = null; live.Children.Remove(tb);
-            if (!string.IsNullOrWhiteSpace(tb.Text)) Doc.Add(new Annot { Kind = "text", Color = color, X1 = typingAt.X + 2, Y1 = typingAt.Y + 1, Text = tb.Text.TrimEnd() });
+            if (!string.IsNullOrWhiteSpace(tb.Text)) Doc.Add(typingLabel ? new Annot { Kind = "label", Color = color, X1 = typingAt.X, Y1 = typingAt.Y, Text = tb.Text.TrimEnd() } : new Annot { Kind = "text", Color = color, X1 = typingAt.X + 2, Y1 = typingAt.Y + 1, Text = tb.Text.TrimEnd() });
         }
 
         void Keys(object s, KeyEventArgs e)
@@ -442,8 +472,7 @@ namespace HallowCapture
             if (ctrl && e.Key == Key.C) { DoCopy(); e.Handled = true; return; }
             if (ctrl && e.Key == Key.S) { DoSave(false); e.Handled = true; return; }
             if (ctrl) return;
-            var map = new Dictionary<Key, string> { { Key.C, "crop" }, { Key.A, "arrow" }, { Key.R, "rect" }, { Key.H, "highlight" }, { Key.T, "text" }, { Key.N, "step" }, { Key.B, "blur" }, { Key.P, "pixelate" } };
-            string t; if (map.TryGetValue(e.Key, out t)) { SetTool(t); e.Handled = true; }
+            string t; if (ToolKeys.TryGetValue(e.Key, out t)) { SetTool(t); e.Handled = true; }
             if (e.Key == Key.Escape) { if (Doc.CanUndo && MessageBox.Show(this, "Close the editor without saving?", "Hallow Capture", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return; Close(); }
         }
         void DoCopy() { CommitText(); if (CopyOut != null) { CopyOut(Doc.Render()); status.Text = "Copied the edited picture."; } }

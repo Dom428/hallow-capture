@@ -49,13 +49,15 @@ namespace HallowCapture
 
         // ---- recordings: what to do for a file of this size / length / frame size under `limit`
         public class VideoPlan { public bool Copy; public int W, H, Bitrate; public double Fps; }
-        public static VideoPlan Plan(string ext, long bytes, long durationMs, int w, int h, double fps, long limit, int attempt)
+        public static VideoPlan Plan(string ext, long bytes, long durationMs, int w, int h, double fps, long limit, int attempt) { return Plan(ext, bytes, durationMs, w, h, fps, limit, attempt, 0); }
+        // audioBitrate: what the sound track takes (1.4 - recordings with sound), left out of the picture's bitrate
+        public static VideoPlan Plan(string ext, long bytes, long durationMs, int w, int h, double fps, long limit, int attempt, int audioBitrate)
         {
             if (attempt == 0 && bytes > 0 && bytes <= limit && (ext == "mp4" || ext == "gif")) return new VideoPlan { Copy = true, W = w, H = h };
             double sec = Math.Max(1, durationMs / 1000.0);
             fps = Math.Max(1, Math.Min(60, fps));
             double bits = limit * 8.0 * 0.90 * Math.Pow(0.75, attempt);          // room for the MP4 container, less on each retry
-            int br = (int)Math.Max(100000, Math.Min(16000000, bits / sec));
+            int br = (int)Math.Max(100000, Math.Min(16000000, bits / sec - audioBitrate));
             // keep about 0.06 bits per pixel per frame; shrink the frame (never below 360 px high, even sizes) when there isn't enough
             double bpp = br / ((double)w * h * fps), k = 1;
             if (bpp < 0.06) k = Math.Sqrt(bpp / 0.06);
@@ -88,75 +90,35 @@ namespace HallowCapture
             try { File.Delete(dst); } catch { }
             throw new InvalidOperationException("Couldn't get it under " + RecordingCard.Size(limit) + " - it's too long for that limit. Trim it, or pick a bigger limit in Settings if you have Nitro.");
         }
+        // 1.4: through Clips.Mp4, so the sound comes along (its bitrate is taken off the picture's share)
         static VideoPlan EncodeMp4(string src, string dst, long bytes, long limit, int attempt, Action<string> progress)
         {
-            using (var rd = new Mp4Reader(src))
-            {
-                var dur = rd.DurationMs > 0 ? rd.DurationMs : 60000;
-                var p = Plan("mp4", bytes, dur, rd.Width, rd.Height, rd.Fps, limit, attempt);
-                if (progress != null) progress("Making it smaller for Discord (" + p.W + " x " + p.H + ")...");
-                var frame = new byte[rd.Width * rd.Height * 4]; var outPx = new byte[p.W * p.H * 4];
-                bool same = p.W == rd.Width && p.H == rd.Height;
-                using (var wr = new Mp4Writer(dst, p.W, p.H, (int)Math.Round(p.Fps), p.Bitrate))
-                {
-                    long ms, last = 0;
-                    long next = 0; double step = 1000.0 / p.Fps; int n = 0;
-                    while (rd.Next(frame, out ms))
-                    {
-                        if (ms + 2 < next) continue;   // fewer frames a second on a late retry
-                        next = (long)(++n * step);
-                        if (same) wr.Add(frame, ms); else { Resize(frame, rd.Width, rd.Height, outPx, p.W, p.H); wr.Add(outPx, ms); }
-                        last = ms;
-                    }
-                    wr.Finish(last + 33);
-                }
-                return p;
-            }
+            long dur; int w, h; double fps;
+            using (var rd = new Mp4Reader(src)) { dur = rd.DurationMs > 0 ? rd.DurationMs : 60000; w = rd.Width; h = rd.Height; fps = rd.Fps; }
+            bool sound = AudioReader.Has(src);
+            var p = Plan("mp4", bytes, dur, w, h, fps, limit, attempt, sound ? AudioBitrate : 0);
+            if (progress != null) progress("Making it smaller for Discord (" + p.W + " x " + p.H + ")...");
+            Clips.Mp4(src, dst, 0, long.MaxValue, p.W, p.H, p.Fps, p.Bitrate, sound, null, null);
+            return p;
         }
-        // a GIF (ours or any): frames put together the way a viewer shows them (offsets, transparency, delays), then H.264
+        public const int AudioBitrate = 170000;   // the AAC track (160 kbit/s) and a little for its container
+        // a GIF (ours or any): frames put together the way a viewer shows them (offsets, transparency, delays - GifSource), then H.264
         static VideoPlan EncodeGif(string src, string dst, long bytes, long limit, int attempt, Action<string> progress)
         {
-            using (var fs = File.OpenRead(src))
+            using (var g = new GifSource(src))
             {
-                var dec = new GifBitmapDecoder(fs, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.None);
-                int w = dec.Frames[0].PixelWidth, h = dec.Frames[0].PixelHeight;
-                try { var m = dec.Metadata; if (m != null) { w = Convert.ToInt32(m.GetQuery("/logscrdesc/Width")); h = Convert.ToInt32(m.GetQuery("/logscrdesc/Height")); } } catch { }
-                var delays = dec.Frames.Select(f => GifDelay(f)).ToList(); long dur = delays.Sum();
-                var p = Plan("gif", bytes, dur, w, h, 15, limit, attempt);
+                int w = g.Width, h = g.Height;
+                var p = Plan("gif", bytes, g.DurationMs, w, h, 15, limit, attempt);
                 if (progress != null) progress("Turning the GIF into an MP4 for Discord (" + p.W + " x " + p.H + ")...");
                 var canvas = new byte[w * h * 4]; var outPx = new byte[p.W * p.H * 4];
-                for (int i = 3; i < canvas.Length; i += 4) canvas[i] = 255;
                 using (var wr = new Mp4Writer(dst, p.W, p.H, (int)Math.Round(Math.Min(15, p.Fps)), p.Bitrate))
                 {
-                    long t = 0;
-                    for (int i = 0; i < dec.Frames.Count; i++)
-                    {
-                        var f = dec.Frames[i]; int left = 0, top = 0, disposal = 0;
-                        try { var m = (BitmapMetadata)f.Metadata; left = Convert.ToInt32(m.GetQuery("/imgdesc/Left")); top = Convert.ToInt32(m.GetQuery("/imgdesc/Top")); disposal = Convert.ToInt32(m.GetQuery("/grctlext/Disposal")); } catch { }
-                        var px = Img.Pixels(f); int fw = f.PixelWidth, fh = f.PixelHeight;
-                        for (int y = 0; y < fh; y++)
-                        {
-                            int cy = top + y; if (cy < 0 || cy >= h) continue;
-                            for (int x = 0; x < fw; x++)
-                            {
-                                int cx = left + x; if (cx < 0 || cx >= w) continue;
-                                int s = (y * fw + x) * 4; if (px[s + 3] < 128) continue;
-                                int d = (cy * w + cx) * 4; canvas[d] = px[s]; canvas[d + 1] = px[s + 1]; canvas[d + 2] = px[s + 2]; canvas[d + 3] = 255;
-                            }
-                        }
-                        Resize(canvas, w, h, outPx, p.W, p.H); wr.Add(outPx, t);
-                        t += delays[i];
-                        if (disposal == 2)   // restore to background
-                            for (int y = Math.Max(0, top); y < Math.Min(h, top + fh); y++) for (int x = Math.Max(0, left); x < Math.Min(w, left + fw); x++) { int d = (y * w + x) * 4; canvas[d] = canvas[d + 1] = canvas[d + 2] = 0; }
-                    }
-                    wr.Finish(t);
+                    long t;
+                    while (g.Next(canvas, out t)) { Resize(canvas, w, h, outPx, p.W, p.H); wr.Add(outPx, t); }
+                    wr.Finish(g.DurationMs);
                 }
                 return p;
             }
-        }
-        static long GifDelay(BitmapFrame f)
-        {
-            try { var d = Convert.ToInt32(((BitmapMetadata)f.Metadata).GetQuery("/grctlext/Delay")) * 10L; return d < 20 ? 100 : d; } catch { return 100; }
         }
         // a smooth resize for frames (area average when shrinking, bilinear otherwise); alpha is set to 255
         public static void Resize(byte[] src, int sw, int sh, byte[] dst, int dw, int dh)

@@ -31,6 +31,8 @@ namespace HallowCapture
             { "Hide e-mails / numbers", "user-secret" }, { "Paste as file", "file-export" }, { "Copy file", "copy" },
             { "Library", "image" }, { "Copy for Discord", "discord" }, { "Edit in Hallow Paint", "pen-to-square" }, { "Open", "arrow-up-right-from-square" },
             { "More", "ellipsis" }, { "Open history", "clipboard" },
+            { "Highlight box", "tool-box" }, { "Text label", "tool-label" }, { "Save as", "floppy-disk" }, { "Copy path", "link" },   // 1.4
+            { "Trim / GIF", "scissors" }, { "Save GIF", "film" }, { "Save video", "video" }, { "System sound", "volume-high" }, { "Microphone", "microphone" },
         };
         static readonly string[][] Prefixes = { new[] { "Update", "download" } };
         public static string ForLabel(string label)

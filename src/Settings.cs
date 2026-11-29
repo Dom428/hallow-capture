@@ -44,6 +44,10 @@ namespace HallowCapture
         // ---- 1.2: library and Discord
         [DataMember] public int DiscordLimitMb = 10;    // 10 | 25 | 50 - "Copy for Discord" keeps recordings under this
         [DataMember] public bool OcrSearch;             // opt-in: the library reads the text in your pictures (encrypted index)
+        // ---- 1.4: recording length and sound (older settings files load with 60 s and no sound - what 1.1 - 1.3 did)
+        [DataMember] public int RecordLimit = 60;       // seconds: 30 | 60 | 300, 0 = no limit (stop with Stop or the record key)
+        [DataMember] public bool RecordSystemSound;     // MP4 only: what the PC plays (WASAPI loopback of the default speakers)
+        [DataMember] public bool RecordMic;             // MP4 only: the default microphone, mixed in
         // ---- hotkeys: "" = none, null = the default for this PC (see Hotkeys.Defaults)
         [DataMember] public Dictionary<string, string> Keys;
         // ---- clipboard history
@@ -62,8 +66,11 @@ namespace HallowCapture
         [DataMember] public string CountDay;            // captures today (a count only)
         [DataMember] public int CountToday;
 
-        [OnDeserializing] void Defaults(StreamingContext c) { AutoCopy = true; AutoSave = true; ShowCard = true; Format = "png"; RecordFormat = "mp4"; JpgQuality = 90; Delay = 5; DiscordLimitMb = 10; HistoryOn = true; MaxItems = 200; MaxDays = 30; ForgetSecrets = true; UseHallowIcon = true; UseHallowAccent = true; Look = HallowCapture.Look.Follow; }
+        [OnDeserializing] void Defaults(StreamingContext c) { AutoCopy = true; AutoSave = true; ShowCard = true; Format = "png"; RecordFormat = "mp4"; JpgQuality = 90; Delay = 5; DiscordLimitMb = 10; RecordLimit = 60; HistoryOn = true; MaxItems = 200; MaxDays = 30; ForgetSecrets = true; UseHallowIcon = true; UseHallowAccent = true; Look = HallowCapture.Look.Follow; }
 
+        public static readonly int[] RecordLimits = { 30, 60, 300, 0 };
+        public static string LimitText(int sec) { return sec <= 0 ? "no limit" : sec < 60 ? sec + " s" : sec / 60 + " min"; }
+        public bool RecordSound { get { return RecordSystemSound || RecordMic; } }
         public string SaveFolderRoot { get { return string.IsNullOrWhiteSpace(SaveRoot) ? Paths.DefaultSaveRoot : SaveRoot; } }
         public string Key(string action) { string v; if (Keys != null && Keys.TryGetValue(action, out v) && v != null) return v; return null; }
 
@@ -75,6 +82,7 @@ namespace HallowCapture
             if (JpgQuality < 50 || JpgQuality > 100) JpgQuality = 90;
             if (Delay != 3 && Delay != 10) Delay = 5;
             if (!Discord.Limits.Contains(DiscordLimitMb)) DiscordLimitMb = 10;
+            if (!RecordLimits.Contains(RecordLimit)) RecordLimit = 60;
             if (MaxItems < 10) MaxItems = 10; if (MaxItems > 2000) MaxItems = 2000;
             if (MaxDays < 1) MaxDays = 1; if (MaxDays > 365) MaxDays = 365;
             Look = HallowCapture.Look.Normalize(Look);
@@ -126,6 +134,8 @@ namespace HallowCapture
         public static string Folder(string root, DateTime t) { return Path.Combine(root, t.ToString("yyyy-MM", CultureInfo.InvariantCulture)); }
         public static string SaveFilter { get { return "PNG picture|*.png|JPG picture|*.jpg" + (Img.WebPAvailable ? "|WebP picture|*.webp" : ""); } }
         public static string FileName(DateTime t, string ext) { return FileName("Capture", t, ext); }
+        // 1.4 "Copy path": the full path in quotes, the way Windows' "Copy as path" gives it
+        public static string QuotedPath(string path) { return "\"" + path + "\""; }
         public static string FileName(string stem, DateTime t, string ext)
         {
             var e = ext == "jpg" || ext == "webp" || ext == "mp4" || ext == "gif" ? ext : "png";

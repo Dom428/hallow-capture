@@ -29,7 +29,7 @@ namespace HallowCapture.Tests
             var dec = new GifBitmapDecoder(new MemoryStream(ms.ToArray()), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
             Ok(r.Grabbed >= 6 && dec.Frames.Count >= 3, "recorder: about 15 frames a second went into the GIF (" + r.Grabbed + " grabbed, " + dec.Frames.Count + " written)");
             var r2 = new Recorder(64, 64, 15, into => { }, () => new GifWriter(new MemoryStream(), 64, 64, true)) { MaxMs = 300 };
-            r2.Start(); Ok(r2.Wait(5000) && r2.StopReason != null && r2.StopReason.Contains("60-second"), "recorder: stops by itself at the time limit");
+            r2.Start(); Ok(r2.Wait(5000) && r2.StopReason != null && r2.StopReason.Contains("limit"), "recorder: stops by itself at the time limit");   // 1.4: the limit is 30 s / 1 min / 5 min, so the reason names it
             bool game = false; var r3 = new Recorder(64, 64, 15, into => { }, () => new GifWriter(new MemoryStream(), 64, 64, true)) { GameInFront = () => game };
             r3.Start(); System.Threading.Thread.Sleep(150); game = true;
             Ok(r3.Wait(5000) && r3.StopReason != null && r3.StopReason.Contains("game"), "recorder: stops at once when a full-screen game comes to the front");

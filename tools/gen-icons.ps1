@@ -1,16 +1,18 @@
 # Builds src\Icons.g.cs: Font Awesome Free path data for the icons Hallow Capture uses, copied from the Icons.g.cs files the sibling
 # Hallow apps already ship (same Font Awesome 7.3.1 data - nothing is downloaded), plus a few simple hand-drawn shapes Font Awesome
-# Free doesn't have in those files (arrow tool, rectangle tool, highlighter, step marker).
+# Free doesn't have in those files (arrow tool, rectangle tool, highlighter, step marker, highlight box, text label).
 #   .\tools\gen-icons.ps1                      looks in the sibling repos next to this one (..\HallowClips, ..\HallowMixer, ...)
 #   .\tools\gen-icons.ps1 -From <Icons.g.cs>   use these files instead
 param([string[]]$From)
-$fa = 'camera crop-simple window-maximize display desktop stopwatch font droplet clipboard copy floppy-disk pen thumbtack trash-can xmark eye-slash table-cells rotate-left arrow-rotate-right gear folder-open magnifying-glass magnifying-glass-plus magnifying-glass-minus star file-lines image file pause play check keyboard shield-halved circle-info arrows-rotate spinner download arrow-up-right-from-square clock triangle-exclamation broom eye power-off video circle-stop film arrows-up-down user-secret file-export clone discord calendar-days pen-to-square ellipsis' -split ' '
+$fa = 'camera crop-simple window-maximize display desktop stopwatch font droplet clipboard copy floppy-disk pen thumbtack trash-can xmark eye-slash table-cells rotate-left arrow-rotate-right gear folder-open magnifying-glass magnifying-glass-plus magnifying-glass-minus star file-lines image file pause play check keyboard shield-halved circle-info arrows-rotate spinner download arrow-up-right-from-square clock triangle-exclamation broom eye power-off video circle-stop film arrows-up-down user-secret file-export clone discord calendar-days pen-to-square ellipsis scissors link microphone volume-high' -split ' '
 # hand-drawn (512 x 512 box, even-odd fill)
 $own = [ordered]@{
     'tool-arrow'       = 'M448 64L448 272L374 198L131 441L71 381L314 138L240 64Z'
     'tool-rect'        = 'M64 96H448V416H64ZM112 144V368H400V144Z'
     'tool-highlighter' = 'M300 64L448 212L264 396H176L116 336V248ZM64 432H232V480H64Z'
     'tool-step'        = 'M256 40A216 216 0 1 1 255.9 40ZM226 136L174 162V204L218 186V336H170V384H342V336H286V136Z'
+    'tool-box'         = 'M64 96H448V416H64ZM96 128V384H416V128ZM128 160H384V352H128Z'
+    'tool-label'       = 'M96 96H416A48 48 0 0 1 464 144V368A48 48 0 0 1 416 416H96A48 48 0 0 1 48 368V144A48 48 0 0 1 96 96ZM144 160V208H232V352H280V208H368V160Z'
 }
 if (-not $From) { $From = Get-ChildItem (Join-Path $PSScriptRoot '..\..') -Directory -Filter 'Hallow*' | ForEach-Object { Join-Path $_.FullName 'src\Icons.g.cs' } | Where-Object { Test-Path $_ } }
 $have = @{}

@@ -1,4 +1,4 @@
-// Hallow Capture - after a capture: a small card bottom-right with the picture and Copy, Save, Edit, Pin, OCR, Delete.
+// Hallow Capture - after a capture: a small card bottom-right with the picture and Copy, Save as, Edit, Pin, Copy path (1.4), OCR, Delete.
 // It never takes focus (WS_EX_NOACTIVATE) and hides by itself after 8 seconds unless the pointer is on it.
 // The pin window: the picture always on top, borderless - drag it, scroll to zoom, Esc (or double-click) closes it.
 using System;
@@ -14,7 +14,7 @@ namespace HallowCapture
     public class CaptureCard : Window
     {
         public BitmapSource Picture; public string File; public bool Long;
-        public Action OnCopy, OnSave, OnEdit, OnPin, OnOcr, OnDelete, OnDiscord, OnPaint;
+        public Action OnCopy, OnSave, OnEdit, OnPin, OnOcr, OnDelete, OnDiscord, OnPaint, OnCopyPath;
         public readonly bool Paint;   // 1.2: Hallow Paint is installed -> "Edit in Hallow Paint"
         readonly DispatcherTimer hide = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
         TextBlock line;
@@ -33,7 +33,7 @@ namespace HallowCapture
         }
         FrameworkElement Build(string note)
         {
-            var sp = new StackPanel { Width = 336 };
+            var sp = new StackPanel { Width = CardWidth };   // 1.4: a little wider for seven actions
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
             var close = Ui.GhostIcon("Close", "Close", Close); close.Padding = new Thickness(6); close.Width = 26; close.Height = 26; DockPanel.SetDock(close, Dock.Right); head.Children.Add(close);
             var isLong = Picture != null && Picture.PixelHeight > Picture.PixelWidth * 2.2;
@@ -41,13 +41,13 @@ namespace HallowCapture
             ((TextBlock)((StackPanel)title).Children[1]).FontWeight = FontWeights.SemiBold; ((TextBlock)((StackPanel)title).Children[1]).Foreground = Ui.Res("Text");
             title.VerticalAlignment = VerticalAlignment.Center; head.Children.Add(title);
             sp.Children.Add(head);
-            var img = new Image { Source = Picture, Stretch = Stretch.Uniform, MaxHeight = 180, MaxWidth = 336, HorizontalAlignment = HorizontalAlignment.Center };
+            var img = new Image { Source = Picture, Stretch = Stretch.Uniform, MaxHeight = 180, MaxWidth = CardWidth, HorizontalAlignment = HorizontalAlignment.Center };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
             UIElement shown = img; Long = Picture != null && Picture.PixelHeight > Picture.PixelWidth * 2.2;
             if (Long)
             {
                 // a scrolling capture: the whole long picture, fit to the card's width - scroll the preview to see all of it
-                img.MaxHeight = double.PositiveInfinity; img.Width = Math.Min(Picture.PixelWidth, 316); img.MaxWidth = 316;
+                img.MaxHeight = double.PositiveInfinity; img.Width = Math.Min(Picture.PixelWidth, CardWidth - 20); img.MaxWidth = CardWidth - 20;
                 shown = new ScrollViewer { Content = img, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Height = 288 };
             }
             var frame = new Border { Background = Pal.B("#16121C"), CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = shown, Height = Long ? 296 : 188, Cursor = Cursors.Hand, ToolTip = Long ? "Scroll to see the whole picture · double-click opens the editor" : "Open in the editor" };
@@ -56,11 +56,12 @@ namespace HallowCapture
             sp.Children.Add(frame);
             line = new TextBlock { Text = note, Foreground = Ui.Res("Muted"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 2, 8) };
             sp.Children.Add(line);
-            var row = new UniformGrid6();
+            var row = new UniformGrid6(7);
             row.Add(Btn("Copy", "Copy to the clipboard", () => Fire(OnCopy)));
-            row.Add(Btn("Save", File != null ? "Save a copy somewhere else" : "Save to your captures folder", () => Fire(OnSave)));
+            row.Add(Btn("Save as", "Save it under another name or somewhere else", () => Fire(OnSave)));
             row.Add(Btn("Edit", "Crop, arrows, text, blur...", () => Fire(OnEdit)));
             row.Add(Btn("Pin", "Keep it on top of everything", () => Fire(OnPin)));
+            row.Add(Btn("Copy path", File != null ? "Copy the file's full path (in quotes, like Windows' Copy as path)" : "Save it to your captures folder and copy the file's full path", () => Fire(OnCopyPath)));
             row.Add(Btn("OCR", "Copy the text in it", () => Fire(OnOcr)));
             row.Add(Btn("Delete", File != null ? "Move the file to the Recycle Bin" : "Throw it away", () => Fire(OnDelete)));
             sp.Children.Add(row.Panel);
@@ -111,11 +112,12 @@ namespace HallowCapture
             Left = work.Right - ActualWidth - 6; Top = work.Bottom - ActualHeight - 6;
             hide.Start();
         }
-        // a row of six equal buttons
+        public const double CardWidth = 364;
+        // a row of equal buttons
         class UniformGrid6
         {
             public readonly Grid Panel = new Grid(); int n;
-            public UniformGrid6() { for (int i = 0; i < 6; i++) Panel.ColumnDefinitions.Add(new ColumnDefinition()); }
+            public UniformGrid6(int columns) { for (int i = 0; i < columns; i++) Panel.ColumnDefinitions.Add(new ColumnDefinition()); }
             public void Add(FrameworkElement e) { Grid.SetColumn(e, n++); Panel.Children.Add(e); }
         }
     }

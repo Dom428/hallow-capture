@@ -38,9 +38,9 @@ namespace HallowCapture
                 mw.CloseForReal();
 
                 var card = new CaptureCard(pic, @"C:\Users\you\Hallow Captures\2026-11\Capture 2026-11-27 14-03-05.png", "Copied and saved to 2026-11\\Capture 2026-11-27 14-03-05.png");
-                Snap.Save(card, Path.Combine(dir, "card-" + look + ".png"), 384, 0); card.Close();
+                Snap.Save(card, Path.Combine(dir, "card-" + look + ".png"), CardSnapW, 0); card.Close();
 
-                foreach (var tool in new[] { "crop", "arrow", "rect", "highlight", "text", "step", "blur", "pixelate" })
+                foreach (var tool in EditorWindow.Tools)   // 1.4: also the highlight box and the text label
                 {
                     var ed = new EditorWindow(desk.Grab(new PxRect(40, 50, 900, 560)), null);
                     Demo(ed, tool);
@@ -53,22 +53,24 @@ namespace HallowCapture
                 Snap.Save(red, Path.Combine(dir, "editor-redact-" + look + ".png"), 1100, 720); red.Close();
                 var page = new FakeScrollPage(420, 300, 1500, 36, 24); var ses = new ScrollSession(page) { SettleMs = 0 }; var longPic = ses.Run();
                 var lc = new CaptureCard(longPic, @"C:\Users\you\Hallow Captures\2026-11\Capture 2026-11-28 10-12-40.png", "Copied and saved to 2026-11\\Capture 2026-11-28 10-12-40.png");
-                Snap.Save(lc, Path.Combine(dir, "card-scroll-" + look + ".png"), 384, 0); lc.Close();
+                Snap.Save(lc, Path.Combine(dir, "card-scroll-" + look + ".png"), CardSnapW, 0); lc.Close();
                 var le = new EditorWindow(longPic, null); Snap.Save(le, Path.Combine(dir, "editor-long-" + look + ".png"), 1100, 720); le.Close();
                 var bar = new RecordBar("mp4"); bar.SetTime(12400); Snap.Save(bar, Path.Combine(dir, "record-bar-" + look + ".png"), 330, 0); bar.Close();
                 var rc = new RecordingCard(@"C:\Users\you\Hallow Captures\2026-11\Recording 2026-11-28 10-20-03.mp4", desk.Grab(new PxRect(300, 120, 640, 360)), 12400, 3480000, "Saved to 2026-11\\Recording 2026-11-28 10-20-03.mp4");
-                Snap.Save(rc, Path.Combine(dir, "record-card-" + look + ".png"), 384, 0); rc.Close();
+                Snap.Save(rc, Path.Combine(dir, "record-card-" + look + ".png"), CardSnapW, 0); rc.Close();
+                Snaps14(dir, look, desk);
 
                 // 1.2: the card with Edit in Hallow Paint (Paint made to look installed - nothing is started), and the library
                 HallowPaint.ExeOverride = @"C:\Users\you\AppData\Local\Programs\Hallow Paint\HallowPaint.exe"; HallowPaint.Exists = p => true;
                 var pc = new CaptureCard(pic, @"C:\Users\you\Hallow Captures\2026-11\Capture 2026-11-27 14-03-05.png", "Ready for Discord - paste it into the chat (Ctrl+V). JPG, 412 KB.", HallowPaint.Find() != null);
-                Snap.Save(pc, Path.Combine(dir, "card-paint-" + look + ".png"), 384, 0); pc.Close();
+                Snap.Save(pc, Path.Combine(dir, "card-paint-" + look + ".png"), CardSnapW, 0); pc.Close();
                 var lw = new LibraryWindow(SnapLibrary(desk));
                 Snap.Save(lw, Path.Combine(dir, "library-" + look + ".png"), 1060, 720);
                 lw.Query = "season 4"; lw.SetMessage("Ready for Discord - paste it into the chat (Ctrl+V). Re-encoded to 9.1 MB MP4, 1280 x 720.");
                 Snap.Save(lw, Path.Combine(dir, "library-search-" + look + ".png"), 1060, 720);
                 lw.Query = ""; lw.Kind = "recordings";
                 Snap.Save(lw, Path.Combine(dir, "library-recordings-" + look + ".png"), 1060, 720);
+                lw.Select(snapItems.First(i => i.Video)); Snap.Save(lw, Path.Combine(dir, "library-trim-" + look + ".png"), 1060, 720);   // 1.4: a recording picked - Trim / GIF
                 lw.Kind = "all"; lw.FitTo(720); Snap.Save(lw, Path.Combine(dir, "library-narrow-" + look + ".png"), 720, 520); lw.Close();   // 1.3: the narrowest library
                 var ne = new EditorWindow(desk.Grab(new PxRect(40, 50, 900, 560)), null); Demo(ne, "arrow"); ne.FitTo(880);
                 Snap.Save(ne, Path.Combine(dir, "editor-narrow-" + look + ".png"), 880, 560); ne.Close();   // 1.3: the narrowest editor
@@ -123,9 +125,10 @@ namespace HallowCapture
         public static BitmapSource SnapThumb;
 
         // a made-up library: two months of captures and recordings, thumbnails cut from the synthetic desktop, a little OCR text
+        static List<LibItem> snapItems;
         static LibraryHost SnapLibrary(SyntheticScreen desk)
         {
-            var items = new List<LibItem>(); var text = new Dictionary<string, string>(); var thumbs = new Dictionary<string, BitmapSource>();
+            var items = new List<LibItem>(); var text = new Dictionary<string, string>(); var thumbs = new Dictionary<string, BitmapSource>(); snapItems = items;
             var rnd = new Random(7);
             Action<string, DateTime, string, long, string> add = (stem, t, ext, bytes, ocr) =>
             {
@@ -154,6 +157,7 @@ namespace HallowCapture
                 OcrOn = () => true, OcrStatus = () => "On - 7 of 10 pictures read on this PC. Stored encrypted for your Windows account; turning it off deletes it.",
                 Thumb = (it, done) => { BitmapSource b; done(thumbs.TryGetValue(it.Key, out b) ? b : null); },
                 PaintAvailable = () => true,
+                Trim = it => null,   // 1.4 (nothing opens in --snap)
             };
         }
 
@@ -220,7 +224,33 @@ namespace HallowCapture
                 case "step": d.Add(new Annot { Kind = "step", Color = EditorWindow.Colours[0], X1 = 560, Y1 = 260, Number = d.NextStep }); d.Add(new Annot { Kind = "step", Color = EditorWindow.Colours[0], X1 = 760, Y1 = 330, Number = 3 }); break;
                 case "blur": ed.Commit("blur", new Point(40, 40), new Point(420, 220), null); break;
                 case "pixelate": ed.Commit("pixelate", new Point(40, 40), new Point(420, 220), null); break;
+                case "box": ed.Commit("box", new Point(480, 200), new Point(840, 300), null); ed.ShowPreview(new Point(90, 330), new Point(360, 380)); break;
+                case "label": d.Add(new Annot { Kind = "label", Color = EditorWindow.Colours[3], X1 = 560, Y1 = 120, Text = "Click Save first" }); d.Add(new Annot { Kind = "label", Color = EditorWindow.Colours[1], X1 = 560, Y1 = 230, Text = "2  Then Share" }); ed.StartText(new Point(170, 400), "Typing a label"); break;
             }
+        }
+
+        // ---- 1.4: the wider cards, the recording bar with a length and sound, the scrolling capture's Stop bar, the trim window
+        const double CardSnapW = CaptureCard.CardWidth + 48;
+        static void Snaps14(string dir, string look, SyntheticScreen desk)
+        {
+            var b5 = new RecordBar("mp4", 300, "system sound + microphone"); b5.SetTime(83400); Snap.Save(b5, Path.Combine(dir, "record-bar-5min-" + look + ".png"), 470, 0); b5.Close();
+            var b0 = new RecordBar("gif", 0, null); b0.SetTime(754000); Snap.Save(b0, Path.Combine(dir, "record-bar-nolimit-" + look + ".png"), 330, 0); b0.Close();
+            var sb = new ScrollStopBar(); sb.SetHeight(8640); Snap.Save(sb, Path.Combine(dir, "scroll-stop-" + look + ".png"), 330, 0); sb.Close();
+            var info = new VideoInfo { W = 1280, H = 720, DurationMs = 42400, Fps = 30, Sound = true, Ext = "mp4", Bytes = 9640000 };
+            Func<TrimHost> host = () => new TrimHost
+            {
+                Name = "Recording 2026-11-28 10-20-03.mp4", Info = info,
+                Frame = (ms, done) => done(desk.Grab(new PxRect(160, 90, 960, 540))),
+                Estimate = (job, done) => done(job.Gif ? "GIF " + job.Width + " × " + Clips.HeightFor(info.W, info.H, job.Width) + "  ·  about 3.4 MB" : "MP4  ·  about 8.6 MB"),
+                Save = (job, p, done) => done(null, ""),
+                Folder = f => null,
+            };
+            var tv = new TrimWindow(host()); tv.SetRange(3200, 41000);
+            Snap.Save(tv, Path.Combine(dir, "trim-" + look + ".png"), 820, 620); tv.Close();
+            var tg = new TrimWindow(host()); tg.SetRange(3200, 14800); tg.Gif = true; tg.Message = "Saved Recording 2026-11-28 10-20-03.gif (3.3 MB).";
+            Snap.Save(tg, Path.Combine(dir, "trim-gif-" + look + ".png"), 820, 620); tg.Close();
+            var tn = new TrimWindow(host()); tn.SetRange(3200, 14800); tn.Gif = true; tn.FitTo(560);
+            Snap.Save(tn, Path.Combine(dir, "trim-narrow-" + look + ".png"), 560, 460); tn.Close();
         }
     }
 }

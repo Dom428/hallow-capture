@@ -89,6 +89,7 @@ namespace HallowCapture
                 },
                 Folder = it => { try { Process.Start("explorer.exe", "/select,\"" + it.Path + "\""); return null; } catch (Exception e) { return e.Message; } },
                 Paint = it => HallowPaint.Launch(it.Path),
+                Trim = it => { OpenTrim(it.Path); return null; },   // 1.4
                 PaintAvailable = () => HallowPaint.Find() != null,
                 Discord = (it, report) =>
                 {

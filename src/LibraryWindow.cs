@@ -23,7 +23,7 @@ namespace HallowCapture
         public Func<string> OcrStatus;
         public Action<LibItem, Action<BitmapSource>> Thumb;
         public Action CancelThumbs;
-        public Func<LibItem, string> Open, Copy, Folder, Paint;  // null = done, else a message
+        public Func<LibItem, string> Open, Copy, Folder, Paint, Trim;  // null = done, else a message (1.4: Trim / GIF for recordings)
         public Action<LibItem, Action<string>> Discord;        // async: the message comes back later
         public Func<LibItem, string> Delete;
         public Func<bool> PaintAvailable;
@@ -269,6 +269,7 @@ namespace HallowCapture
                 h.Discord(it, msg => Dispatcher.BeginInvoke(new Action(() => { if (selected == it) message.Text = msg; })));
             });
             if (!it.Video && HallowPaint.CanEdit(it.Path) && h.PaintAvailable != null && h.PaintAvailable()) Add("Edit in Hallow Paint", "Open it in Hallow Paint", () => Run(h.Paint, it));
+            if (it.Video && h.Trim != null) Add("Trim / GIF", "Keep only a part, or make a GIF of it (frame rate, width, size estimate)", () => Run(h.Trim, it));   // 1.4
             Add("Show in folder", "Show the file in File Explorer", () => Run(h.Folder, it));
             Add("Delete", "Move the file to the Recycle Bin", () =>
             {

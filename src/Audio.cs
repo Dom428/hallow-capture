@@ -1,0 +1,335 @@
+// Hallow Capture 1.4 - sound for MP4 recordings (off by default; GIF never has sound): what the PC plays (WASAPI loopback on the
+// default speakers) and / or the default microphone, both through Windows' own Core Audio API from .NET 4.8 with COM interop -
+// nothing to install. Each source is read in shared mode (Windows converts it to 48 kHz stereo float when it can, else our own
+// converter and linear resampler do), the two are mixed to 16-bit PCM and handed to the MP4 writer, which encodes AAC with Media
+// Foundation's own encoder. Loopback delivers nothing while the PC is silent, so every source is padded with silence to keep pace
+// with the clock (at most ~0.1 s behind); the mix is aligned with the video's clock from the first frame.
+// Tests never open a device: a made-up tone source stands in (IAudioSource), and the mixer / converter are pure functions.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+namespace HallowCapture
+{
+    // a source of 48 kHz stereo float frames, read every few milliseconds on the audio thread
+    public interface IAudioSource : IDisposable
+    {
+        string Name { get; }
+        void Open();                    // throws when the device isn't there
+        void Start();
+        float[] Read(out int frames);   // what arrived since the last call (interleaved L R), or null
+    }
+
+    // ================================================================ mixing (pure: tested without any device)
+    public class AudioMix
+    {
+        public const int Rate = 48000, Channels = 2;
+        readonly List<float>[] q; readonly long[] delivered;
+        public AudioMix(int sources) { q = new List<float>[sources]; delivered = new long[sources]; for (int i = 0; i < sources; i++) q[i] = new List<float>(); }
+        public int Sources { get { return q.Length; } }
+        public long Delivered(int src) { return delivered[src]; }
+        public int Queued(int src) { return q[src].Count / 2; }
+        public void Push(int src, float[] stereo, int frames)
+        {
+            if (stereo == null || frames <= 0) return;
+            var l = q[src]; int n = Math.Min(frames * 2, stereo.Length);
+            for (int i = 0; i < n; i++) l.Add(stereo[i]);
+            delivered[src] += n / 2;
+        }
+        // silence until this source has delivered `total` frames (loopback is quiet while nothing plays)
+        public void PadTo(int src, long total)
+        {
+            long missing = total - delivered[src]; if (missing <= 0) return;
+            var l = q[src]; for (long i = 0; i < missing * 2; i++) l.Add(0f);
+            delivered[src] = total;
+        }
+        // the frames every source has: summed, clipped, 16-bit interleaved
+        public short[] Take(out int frames)
+        {
+            int n = int.MaxValue; foreach (var l in q) n = Math.Min(n, l.Count / 2);
+            if (n == int.MaxValue || n <= 0) { frames = 0; return null; }
+            frames = n; var o = new short[n * 2];
+            for (int i = 0; i < n * 2; i++)
+            {
+                double s = 0; foreach (var l in q) s += l[i];
+                if (s > 1) s = 1; else if (s < -1) s = -1;
+                o[i] = (short)Math.Round(s * 32767);
+            }
+            foreach (var l in q) l.RemoveRange(0, n * 2);
+            return o;
+        }
+    }
+
+    // ================================================================ format conversion (pure)
+    public class AudioFormat
+    {
+        public int Rate, Channels, Bits, BlockAlign; public bool Float;
+        public override string ToString() { return Rate + " Hz, " + Channels + " ch, " + Bits + "-bit " + (Float ? "float" : "PCM"); }
+        static readonly Guid FloatSub = new Guid("00000003-0000-0010-8000-00aa00389b71"), PcmSub = new Guid("00000001-0000-0010-8000-00aa00389b71");
+        // WAVEFORMATEX / WAVEFORMATEXTENSIBLE in memory
+        public static AudioFormat Read(IntPtr p)
+        {
+            var f = new AudioFormat();
+            int tag = (ushort)Marshal.ReadInt16(p, 0); f.Channels = Marshal.ReadInt16(p, 2); f.Rate = Marshal.ReadInt32(p, 4);
+            f.BlockAlign = Marshal.ReadInt16(p, 12); f.Bits = Marshal.ReadInt16(p, 14); int cb = Marshal.ReadInt16(p, 16);
+            if (tag == 3) f.Float = true;
+            else if (tag == 0xFFFE && cb >= 22) { var b = new byte[16]; Marshal.Copy(p + 24, b, 0, 16); var sub = new Guid(b); f.Float = sub == FloatSub; if (!f.Float && sub != PcmSub) throw new NotSupportedException("Unknown audio format"); }
+            else if (tag != 1) throw new NotSupportedException("Unknown audio format " + tag);
+            return f;
+        }
+        // 48 kHz stereo float - what we ask Windows to convert to
+        public static IntPtr Make48kFloat()
+        {
+            var p = Marshal.AllocCoTaskMem(18);
+            Marshal.WriteInt16(p, 0, 3); Marshal.WriteInt16(p, 2, 2); Marshal.WriteInt32(p, 4, AudioMix.Rate); Marshal.WriteInt32(p, 8, AudioMix.Rate * 8);
+            Marshal.WriteInt16(p, 12, 8); Marshal.WriteInt16(p, 14, 32); Marshal.WriteInt16(p, 16, 0);
+            return p;
+        }
+        // device bytes -> stereo float (mono is doubled; with more than two channels the front left / right are kept)
+        public static float[] ToStereo(byte[] data, int frames, AudioFormat f)
+        {
+            var o = new float[frames * 2]; int bps = f.Bits / 8;
+            for (int i = 0; i < frames; i++)
+            {
+                int at = i * f.BlockAlign;
+                float l = Sample(data, at, bps, f.Float), r = f.Channels > 1 ? Sample(data, at + bps, bps, f.Float) : l;
+                o[i * 2] = l; o[i * 2 + 1] = r;
+            }
+            return o;
+        }
+        static float Sample(byte[] d, int at, int bps, bool isFloat)
+        {
+            if (isFloat) return bps == 8 ? (float)BitConverter.ToDouble(d, at) : BitConverter.ToSingle(d, at);
+            switch (bps)
+            {
+                case 1: return (d[at] - 128) / 128f;
+                case 2: return BitConverter.ToInt16(d, at) / 32768f;
+                case 3: return ((d[at] << 8 | d[at + 1] << 16 | d[at + 2] << 24) >> 8) / 8388608f;
+                default: return BitConverter.ToInt32(d, at) / 2147483648f;
+            }
+        }
+    }
+
+    // linear resampling of stereo float, keeping its place between calls
+    public class Resampler
+    {
+        readonly double step; double pos = -1; float prevL, prevR; bool have;
+        public Resampler(int inRate, int outRate) { step = inRate / (double)outRate; }
+        public float[] Process(float[] stereo, int frames, out int outFrames)
+        {
+            if (Math.Abs(step - 1) < 1e-9 || frames <= 0) { outFrames = Math.Max(0, frames); return stereo; }
+            if (!have) { prevL = stereo[0]; prevR = stereo[1]; have = true; }
+            // positions are in input frames of this buffer; -1 is the last frame of the previous buffer
+            var o = new List<float>((int)(frames / step) + 4);
+            while (pos < frames - 1)
+            {
+                int i = (int)Math.Floor(pos); double k = pos - i;
+                float l0 = i < 0 ? prevL : stereo[i * 2], r0 = i < 0 ? prevR : stereo[i * 2 + 1], l1 = stereo[(i + 1) * 2], r1 = stereo[(i + 1) * 2 + 1];
+                o.Add((float)(l0 + (l1 - l0) * k)); o.Add((float)(r0 + (r1 - r0) * k));
+                pos += step;
+            }
+            pos -= frames; prevL = stereo[(frames - 1) * 2]; prevR = stereo[(frames - 1) * 2 + 1];
+            outFrames = o.Count / 2; return o.ToArray();
+        }
+    }
+
+    // ================================================================ a WASAPI device (shared mode, polled)
+    public class WasapiSource : IAudioSource
+    {
+        readonly bool loopback; IAudioClient client; IAudioCaptureClient cap; AudioFormat fmt; Resampler rs; bool started;
+        public string Name { get { return loopback ? "system sound" : "microphone"; } }
+        public WasapiSource(bool systemSound) { loopback = systemSound; }
+        const int CLSCTX_ALL = 23, AUDCLNT_STREAMFLAGS_LOOPBACK = 0x00020000, AUTOCONVERTPCM = unchecked((int)0x80000000), SRC_DEFAULT_QUALITY = 0x08000000;
+        static readonly Guid IID_IAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), IID_IAudioCaptureClient = new Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
+
+        IAudioClient Activate()
+        {
+            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
+            try
+            {
+                IMMDevice dev; MF.Check(en.GetDefaultAudioEndpoint(loopback ? 0 : 1, 0, out dev));   // eRender / eCapture, eConsole
+                try { object o; MF.Check(dev.Activate(IID_IAudioClient, CLSCTX_ALL, IntPtr.Zero, out o)); return (IAudioClient)o; }
+                finally { Marshal.ReleaseComObject(dev); }
+            }
+            finally { Marshal.ReleaseComObject(en); }
+        }
+        public void Open()
+        {
+            int flags = loopback ? AUDCLNT_STREAMFLAGS_LOOPBACK : 0;
+            // first ask Windows to hand us 48 kHz stereo float itself; if the PC says no, take its own mix format and convert here
+            client = Activate(); var want = AudioFormat.Make48kFloat();
+            try
+            {
+                if (client.Initialize(0, flags | AUTOCONVERTPCM | SRC_DEFAULT_QUALITY, 10000000, 0, want, IntPtr.Zero) >= 0)
+                    fmt = new AudioFormat { Rate = AudioMix.Rate, Channels = 2, Bits = 32, BlockAlign = 8, Float = true };
+            }
+            finally { Marshal.FreeCoTaskMem(want); }
+            if (fmt == null)
+            {
+                Marshal.ReleaseComObject(client); client = Activate();
+                IntPtr mix; MF.Check(client.GetMixFormat(out mix));
+                try { fmt = AudioFormat.Read(mix); MF.Check(client.Initialize(0, flags, 10000000, 0, mix, IntPtr.Zero)); }
+                finally { Marshal.FreeCoTaskMem(mix); }
+            }
+            rs = new Resampler(fmt.Rate, AudioMix.Rate);
+            object c; MF.Check(client.GetService(IID_IAudioCaptureClient, out c)); cap = (IAudioCaptureClient)c;
+        }
+        public void Start() { MF.Check(client.Start()); started = true; }
+        byte[] buf = new byte[0];
+        public float[] Read(out int frames)
+        {
+            frames = 0; var all = new List<float>();
+            for (int guard = 0; guard < 200; guard++)
+            {
+                int next; if (cap.GetNextPacketSize(out next) < 0 || next == 0) break;
+                IntPtr data; int n, fl; long dp, qp;
+                if (cap.GetBuffer(out data, out n, out fl, out dp, out qp) < 0) break;
+                try
+                {
+                    int bytes = n * fmt.BlockAlign; if (buf.Length < bytes) buf = new byte[bytes];
+                    if ((fl & 2) != 0) Array.Clear(buf, 0, bytes); else Marshal.Copy(data, buf, 0, bytes);   // AUDCLNT_BUFFERFLAGS_SILENT
+                    int o; var res = rs.Process(AudioFormat.ToStereo(buf, n, fmt), n, out o);
+                    for (int i = 0; i < o * 2; i++) all.Add(res[i]);
+                }
+                finally { cap.ReleaseBuffer(n); }
+            }
+            frames = all.Count / 2; return frames == 0 ? null : all.ToArray();
+        }
+        public void Dispose()
+        {
+            try { if (started && client != null) client.Stop(); } catch { }
+            if (cap != null) { try { Marshal.ReleaseComObject(cap); } catch { } cap = null; }
+            if (client != null) { try { Marshal.ReleaseComObject(client); } catch { } client = null; }
+        }
+    }
+
+    // a made-up source for tests and test mode: a quiet tone at real-time pace (never a device)
+    public class ToneSource : IAudioSource
+    {
+        readonly double hz, level; readonly Stopwatch sw = new Stopwatch(); long made; double phase;
+        public bool FailOpen;
+        public ToneSource(double frequency, double volume) { hz = frequency; level = volume; }
+        public string Name { get { return "test tone"; } }
+        public void Open() { if (FailOpen) throw new InvalidOperationException("no such device"); }
+        public void Start() { sw.Start(); }
+        public bool Disposed;
+        public void Dispose() { Disposed = true; }
+        public float[] Read(out int frames)
+        {
+            long due = sw.ElapsedMilliseconds * AudioMix.Rate / 1000; frames = (int)(due - made); if (frames <= 0) { frames = 0; return null; }
+            var o = Make(frames); made += frames; return o;
+        }
+        public float[] Make(int frames)
+        {
+            var o = new float[frames * 2];
+            for (int i = 0; i < frames; i++) { var v = (float)(Math.Sin(phase) * level); o[i * 2] = v; o[i * 2 + 1] = v; phase += 2 * Math.PI * hz / AudioMix.Rate; }
+            return o;
+        }
+    }
+
+    // ================================================================ the audio thread of one recording
+    public class AudioCapture : IDisposable
+    {
+        public const int ChunkFrames = AudioMix.Rate / 10;       // hand the writer ~0.1 s at a time
+        public const int SlackFrames = AudioMix.Rate / 10;       // a quiet source is padded up to 0.1 s behind the clock
+        readonly List<IAudioSource> sources = new List<IAudioSource>();
+        readonly ManualResetEvent opened = new ManualResetEvent(false), begin = new ManualResetEvent(false);
+        Thread t; volatile bool stop; long endMs = -1; Func<long> clock; Action<short[], int> sink;
+        public readonly List<string> Failed = new List<string>();   // "microphone: <why>"
+        public string Error; public long FramesOut;
+        public int Count { get { return sources.Count; } }
+        public string Names { get { return string.Join(" + ", sources.ConvertAll(s => s.Name)); } }
+
+        // opens the sources on the audio thread (COM stays on that one thread) and waits for them; null when none opened
+        public static AudioCapture Open(IEnumerable<IAudioSource> wanted, int timeoutMs)
+        {
+            var a = new AudioCapture(); var list = new List<IAudioSource>(wanted);
+            a.t = new Thread(() => a.Run(list)) { IsBackground = true, Name = "record-audio" }; a.t.SetApartmentState(ApartmentState.MTA); a.t.Start();
+            if (a.opened.WaitOne(timeoutMs)) return a;
+            a.stop = true; a.begin.Set();   // it ends by itself once the devices answer; this recording goes on without sound
+            var none = new AudioCapture(); none.Failed.Add("sound: the audio devices didn't answer in time"); return none;
+        }
+        void Run(List<IAudioSource> list)
+        {
+            try
+            {
+                foreach (var s in list)
+                {
+                    try { s.Open(); sources.Add(s); }
+                    catch (Exception e) { Failed.Add(s.Name + ": " + Short(e)); try { s.Dispose(); } catch { } }
+                }
+                opened.Set();
+                begin.WaitOne();
+                if (stop || sources.Count == 0) return;
+                var mix = new AudioMix(sources.Count);
+                long startFrames = clock() * AudioMix.Rate / 1000;
+                foreach (var s in sources) s.Start();
+                for (int i = 0; i < sources.Count; i++) mix.PadTo(i, startFrames);   // the sound starts where the video's clock is
+                while (true)
+                {
+                    bool last = stop;
+                    for (int i = 0; i < sources.Count; i++) { int n; var f = sources[i].Read(out n); mix.Push(i, f, n); }
+                    long now = (last && endMs >= 0 ? endMs : clock()) * AudioMix.Rate / 1000;
+                    for (int i = 0; i < sources.Count; i++) mix.PadTo(i, last ? now : now - SlackFrames);
+                    while (true)
+                    {
+                        int minQ = int.MaxValue; for (int i = 0; i < sources.Count; i++) minQ = Math.Min(minQ, mix.Queued(i));
+                        if (minQ < (last ? 1 : ChunkFrames)) break;
+                        int fr; var pcm = mix.Take(out fr); if (fr == 0) break;
+                        if (last) { long over = FramesOut + fr - now; if (over > 0) fr = (int)Math.Max(0, fr - over); }   // never past the end
+                        if (fr > 0) { sink(pcm, fr); FramesOut += fr; }
+                    }
+                    if (last) break;
+                    Thread.Sleep(10);
+                }
+            }
+            catch (Exception e) { Error = "The sound stopped: " + Short(e); opened.Set(); }
+            finally { foreach (var s in sources) { try { s.Dispose(); } catch { } } }
+        }
+        static string Short(Exception e) { return e is COMException ? "Windows said 0x" + ((COMException)e).ErrorCode.ToString("X8") : e.Message; }
+        // starts reading; clock = the recording's milliseconds, sink = (16-bit stereo 48 kHz PCM, frames) on the audio thread
+        public void Begin(Func<long> recordingClock, Action<short[], int> pcmSink) { clock = recordingClock; sink = pcmSink; begin.Set(); }
+        // stops at endMs: the last sound is written (silence up to the end when a source was quiet), then the thread ends
+        public void End(long atMs) { endMs = atMs; stop = true; begin.Set(); if (t != null) t.Join(5000); }
+        public void Dispose() { stop = true; begin.Set(); if (t != null && t.IsAlive) t.Join(3000); }
+    }
+
+    // ---- Core Audio interop (only what the capture needs)
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCo { }
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+    }
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        [PreserveSig] int Activate([In, MarshalAs(UnmanagedType.LPStruct)] Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+    }
+    [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioClient
+    {
+        [PreserveSig] int Initialize(int shareMode, int streamFlags, long bufferDuration, long periodicity, IntPtr format, IntPtr sessionGuid);
+        [PreserveSig] int GetBufferSize(out uint frames);
+        [PreserveSig] int GetStreamLatency(out long latency);
+        [PreserveSig] int GetCurrentPadding(out uint padding);
+        [PreserveSig] int IsFormatSupported(int shareMode, IntPtr format, out IntPtr closest);
+        [PreserveSig] int GetMixFormat(out IntPtr format);
+        [PreserveSig] int GetDevicePeriod(out long defaultPeriod, out long minimumPeriod);
+        [PreserveSig] int Start();
+        [PreserveSig] int Stop();
+        [PreserveSig] int Reset();
+        [PreserveSig] int SetEventHandle(IntPtr h);
+        [PreserveSig] int GetService([In, MarshalAs(UnmanagedType.LPStruct)] Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object service);
+    }
+    [ComImport, Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioCaptureClient
+    {
+        [PreserveSig] int GetBuffer(out IntPtr data, out int frames, out int flags, out long devicePosition, out long qpcPosition);
+        [PreserveSig] int ReleaseBuffer(int frames);
+        [PreserveSig] int GetNextPacketSize(out int frames);
+    }
+}

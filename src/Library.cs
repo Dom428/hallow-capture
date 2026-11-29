@@ -323,6 +323,8 @@ namespace HallowCapture
             }
             return false;
         }
+        // 1.4 (trim): jump near ms - the reader lands on the key frame before it, so the caller skips frames that are earlier
+        public void Seek(long ms) { MF.Seek(r, ms); }
         public static BitmapSource FirstFrame(string path)
         {
             using (var m = new Mp4Reader(path))

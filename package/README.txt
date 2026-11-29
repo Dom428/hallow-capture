@@ -1,9 +1,22 @@
-HALLOW CAPTURE 1.3 - screenshots, short recordings and a private clipboard history for Windows 11
+HALLOW CAPTURE 1.4 - screenshots, screen recordings and a private clipboard history for Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+NEW IN 1.4
+- Editor: a highlight box (M - a see-through colour over what you point at) and a text label (L - text on a filled
+  background), next to the arrow, rectangle, highlighter, text, numbered steps, blur, pixelate and crop. All undoable.
+- After a capture the card has Copy, Save as, Edit, Pin, Copy path (the file's path in quotes, like Windows' "Copy as
+  path"), OCR and Delete.
+- Recordings: pick the length - 30 seconds, 1 minute, 5 minutes or no limit (the Screenshots page); the small bar under the
+  region always has Stop. MP4 can record sound: what the PC plays and / or your microphone (both off until you turn them on).
+- Trim / GIF (recording card, library): keep only a part of a recording (the sound is kept), or make a GIF of it with the
+  frame rate and width you pick - you see how big it will be before you save. New files go next to the recording; replacing
+  the original is optional and sends it to the Recycle Bin.
+- Scrolling capture has its own small bar with how far it got and a Stop button (Esc still works).
+- Nothing is ever uploaded - everything stays on this PC.
 
 NEW IN 1.3
 - A cleaner, calmer look matching Hallow Hub: text tabs on top (Capture, Screenshots, Hotkeys, Clipboard), Library, a "..."
@@ -51,8 +64,9 @@ SCREENSHOTS
 - Screen / all screens, and a delayed capture (3, 5 or 10 seconds) for menus and tooltips.
 - Scrolling: one long picture of a page or a list (see above). The card lets you scroll through it.
 - After a capture: copied to the clipboard and saved (both on by default) to %USERPROFILE%\Hallow Captures\<year-month>.
-  A card shows bottom-right: Copy, Save, Edit, Pin, OCR (copy the text in it), Delete (Recycle Bin).
-- Editor: crop, arrow, rectangle, highlighter, text, numbered steps, blur and pixelate (permanent in the saved picture),
+  A card shows bottom-right: Copy, Save as, Edit, Pin, Copy path, OCR (copy the text in it), Delete (Recycle Bin).
+- Editor: crop, arrow, rectangle, highlight box, highlighter, text, text label, numbered steps, blur and pixelate (permanent
+  in the saved picture),
   hide e-mails / numbers, undo / redo. Save replaces the capture file, so hidden parts are gone from it too.
 - Pin: the picture stays on top - drag it, scroll to zoom, Esc closes.
 - Games: no overlay or card ever opens over a full-screen game (it would take focus). A region or window key takes that screen
@@ -61,7 +75,8 @@ SCREENSHOTS
 RECORDINGS
 - Record (window or tray menu, or your key): drag a region, click a window or press Enter for the screen. A red frame shows
   what's recorded; Stop (or the key again) saves it as "Recording <date time>.mp4" (or .gif - the Screenshots page) next to your captures.
-  A card offers Play, Show in folder, Copy file and Delete. Up to 60 seconds, no sound.
+  A card offers Play, Show in folder, Copy file, Copy path, Delete, Trim / GIF and Copy for Discord. 30 s, 1 min (the default),
+  5 min or no limit; MP4 with system sound and / or the microphone if you turn them on (GIF never has sound).
 
 CLIPBOARD HISTORY (Ctrl+Alt+V)
 - Text (with its formatting), pictures and files, newest first. Type to search, arrows to move, Enter pastes into the window
