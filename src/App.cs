@@ -22,8 +22,8 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Capture")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Screenshots and a private clipboard history")]
-[assembly: AssemblyVersion("1.4.1.0")]
-[assembly: AssemblyFileVersion("1.4.1.0")]
+[assembly: AssemblyVersion("1.4.2.0")]
+[assembly: AssemblyFileVersion("1.4.2.0")]
 // built with csc (no project file): this tells .NET (and WPF) the app targets 4.8, so WPF's per-monitor DPI support is on -
 // together with the PerMonitorV2 manifest embedded by build.ps1 (/win32manifest) and HallowCapture.exe.config
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
@@ -32,7 +32,7 @@ namespace HallowCapture
 {
     public static class Program
     {
-        public const string Version = "1.4.1";
+        public const string Version = "1.4.2";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -799,7 +799,7 @@ namespace HallowCapture
                     S.LastUpdateCheck = DateTime.Now.ToString("s"); S.Save();
                     if (r == null) { if (manual) UpdateText = "Couldn't reach the update server - try again later."; }
                     else if (!Updater.IsNewer(r)) { if (manual) UpdateText = "You have the newest version (v" + Program.Version + ")."; }
-                    else { pending = r; UpdateText = "Hallow Capture v" + r.Version.ToString(2) + " is available."; if (!manual) Balloon("Hallow Capture", UpdateText + " Open it to update."); }
+                    else { pending = r; UpdateText = "Hallow Capture v" + Updater.Ver(r.Version) + " is available."; if (!manual) Balloon("Hallow Capture", UpdateText + " Open it to update."); }
                     if (main != null) main.Refresh();
                 }));
             }) { IsBackground = true }.Start();
@@ -808,7 +808,7 @@ namespace HallowCapture
         public void InstallUpdate(Window owner)
         {
             if (pending == null) return;
-            if (MessageBox.Show(owner, "Install Hallow Capture v" + pending.Version.ToString(2) + " now?\n\nIt downloads from Hallow's release page, checks the file, and reopens by itself. Your settings and clipboard history are kept.", "Update Hallow Capture", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (MessageBox.Show(owner, "Install Hallow Capture v" + Updater.Ver(pending.Version) + " now?\n\nIt downloads from Hallow's release page, checks the file, and reopens by itself. Your settings and clipboard history are kept.", "Update Hallow Capture", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             var r = pending; UpdateText = "Updating...";
             new Thread(() => { var err = Updater.Install(r); ui.BeginInvoke(new Action(() => { UpdateText = err ?? "Installing - Hallow Capture reopens by itself."; if (main != null) main.Refresh(); })); }) { IsBackground = true }.Start();
         }

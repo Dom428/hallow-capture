@@ -17,7 +17,8 @@ namespace HallowCapture.Tests
             Ok(p.Any(l => l.Contains("Font Awesome Free") && l.Contains("FontAwesome-LICENSE.txt")), "1.4.1: About credits Font Awesome Free and its licence file");
             Ok(p.Any(l => l.Contains("Media Foundation")) && p.Any(l => l.Contains("DPAPI")) && p.Any(l => l.Contains("English (United States)")), "1.4.1: About names the video encoder, the encryption and the OCR language");
             Ok(MainWindow.PoweredBy(null, true).Any(l => l.Contains("no OCR language is installed")), "1.4.1: About says when no OCR language is installed");
-            Ok(Updater.IsNewer(new GhRelease { Tag = "v1.4.2", Assets = r.Assets }) && !Updater.IsNewer(new GhRelease { Tag = "v1.4.1", Assets = r.Assets }), "1.4.1: a patch release is newer, the same one isn't (running " + Updater.Current + ")");
+            var cur = Updater.Current; var next = new Version(cur.Major, cur.Minor, Math.Max(0, cur.Build) + 1);
+            Ok(Updater.IsNewer(new GhRelease { Tag = "v" + next.ToString(3), Assets = r.Assets }) && !Updater.IsNewer(new GhRelease { Tag = "v" + new Version(cur.Major, cur.Minor, Math.Max(0, cur.Build)).ToString(3), Assets = r.Assets }), "1.4.1: a patch release is newer, the same one isn't (running " + Updater.Current + ")");
         }
     }
 }
