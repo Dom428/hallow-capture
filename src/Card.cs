@@ -13,7 +13,7 @@ namespace HallowCapture
 {
     public class CaptureCard : Window
     {
-        public BitmapSource Picture; public string File; public bool Long;
+        public BitmapSource Picture; public string File; public bool Long, Wide;   // 1.5: Wide = a scrolling capture that went right
         public Action OnCopy, OnSave, OnEdit, OnPin, OnOcr, OnDelete, OnDiscord, OnPaint, OnCopyPath;
         public readonly bool Paint;   // 1.2: Hallow Paint is installed -> "Edit in Hallow Paint"
         readonly DispatcherTimer hide = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
@@ -37,7 +37,8 @@ namespace HallowCapture
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
             var close = Ui.GhostIcon("Close", "Close", Close); close.Padding = new Thickness(6); close.Width = 26; close.Height = 26; DockPanel.SetDock(close, Dock.Right); head.Children.Add(close);
             var isLong = Picture != null && Picture.PixelHeight > Picture.PixelWidth * 2.2;
-            var title = Icons.WithText(isLong ? "arrows-up-down" : "camera", (isLong ? "Scrolling capture   " : "Captured   ") + (Picture == null ? "" : Picture.PixelWidth + " × " + Picture.PixelHeight), 13, Accent.Brush);
+            var isWide = Picture != null && Picture.PixelWidth > Picture.PixelHeight * 3.2 && Picture.PixelWidth > CardWidth * 1.6;
+            var title = Icons.WithText(isLong ? "arrows-up-down" : isWide ? "arrow-right-arrow-left" : "camera", (isLong || isWide ? "Scrolling capture   " : "Captured   ") + (Picture == null ? "" : Picture.PixelWidth + " × " + Picture.PixelHeight), 13, Accent.Brush);
             ((TextBlock)((StackPanel)title).Children[1]).FontWeight = FontWeights.SemiBold; ((TextBlock)((StackPanel)title).Children[1]).Foreground = Ui.Res("Text");
             title.VerticalAlignment = VerticalAlignment.Center; head.Children.Add(title);
             sp.Children.Add(head);
@@ -50,8 +51,17 @@ namespace HallowCapture
                 img.MaxHeight = double.PositiveInfinity; img.Width = Math.Min(Picture.PixelWidth, CardWidth - 20); img.MaxWidth = CardWidth - 20;
                 shown = new ScrollViewer { Content = img, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Height = 288 };
             }
-            var frame = new Border { Background = Pal.B("#16121C"), CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = shown, Height = Long ? 296 : 188, Cursor = Cursors.Hand, ToolTip = Long ? "Scroll to see the whole picture · double-click opens the editor" : "Open in the editor" };
-            if (Long) frame.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) Fire(OnEdit); };
+            Wide = !Long && isWide;
+            if (Wide)
+            {
+                // 1.5: a wide scrolling capture: the whole picture fit to the frame's height - scroll sideways (Shift+wheel) to see all of it
+                img.MaxWidth = double.PositiveInfinity; img.MaxHeight = 166; img.Height = Math.Min(Picture.PixelHeight, 166); img.HorizontalAlignment = HorizontalAlignment.Left;
+                var sv = new ScrollViewer { Content = img, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 180 };
+                sv.PreviewMouseWheel += (s, e) => { sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta); e.Handled = true; };   // the wheel scrolls sideways here
+                shown = sv;
+            }
+            var frame = new Border { Background = Pal.B("#16121C"), CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = shown, Height = Long ? 296 : 188, Cursor = Cursors.Hand, ToolTip = Long || Wide ? "Scroll to see the whole picture · double-click opens the editor" : "Open in the editor" };
+            if (Long || Wide) frame.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) Fire(OnEdit); };
             else frame.MouseLeftButtonUp += (s, e) => Fire(OnEdit);
             sp.Children.Add(frame);
             line = new TextBlock { Text = note, Foreground = Ui.Res("Muted"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 2, 8) };

@@ -22,8 +22,8 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Capture")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Screenshots and a private clipboard history")]
-[assembly: AssemblyVersion("1.4.2.0")]
-[assembly: AssemblyFileVersion("1.4.2.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyFileVersion("1.5.0.0")]
 // built with csc (no project file): this tells .NET (and WPF) the app targets 4.8, so WPF's per-monitor DPI support is on -
 // together with the PerMonitorV2 manifest embedded by build.ps1 (/win32manifest) and HallowCapture.exe.config
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
@@ -32,7 +32,7 @@ namespace HallowCapture
 {
     public static class Program
     {
-        public const string Version = "1.4.2";
+        public const string Version = "1.5";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -169,6 +169,9 @@ namespace HallowCapture
         public string StartCapture(string mode, int delay)
         {
             if (overlay != null) return "A capture is already open";
+            // 1.5: a scrolling capture scrolls down or right - "scroll" follows the setting, "scroll-down" / "scroll-right" pick one
+            if (mode == "scroll-right" || mode == "scroll-down") { scrollAcross = mode == "scroll-right"; mode = "scroll"; }
+            else if (mode == "scroll") scrollAcross = S.ScrollDirection == "right";
             if (mode == "record" && Recording) { StopRecording(); return null; }
             if (scrolling && mode == "scroll") return "A scrolling capture is already running";
             if (!Paths.TestMode && (mode == "scroll" || mode == "record") && Games.FullscreenOn)
@@ -205,7 +208,7 @@ namespace HallowCapture
             if (mainWasOpen) { main.Hide(); Thread.Sleep(220); }
             try
             {
-                overlay = new CaptureOverlay(Screen, om, r => { overlay = null; OverlayDone(r); if (mainWasOpen && main != null && r.Cancelled) main.Show(); });
+                overlay = new CaptureOverlay(Screen, om, r => { overlay = null; OverlayDone(r); if (mainWasOpen && main != null && r.Cancelled) main.Show(); }) { ScrollRight = scrollAcross };
                 overlay.GrabWindow = (h, frame) => { PxRect f; var b = WindowGrab.Capture(h, out f); if (b == null) return null; var m = MonitorAt(f.X + f.W / 2, f.Y + f.H / 2); return Img.RoundCorners(b, WindowGrab.CornerRadius(h, m == null ? 1 : m.Scale)); };
                 overlay.Freeze(WindowList.Snapshot()); overlay.Build(); overlay.Show();
             }
@@ -216,7 +219,7 @@ namespace HallowCapture
         string TestModeCapture(string mode)
         {
             var v = Screen.Virtual; var full = Screen.Grab(v);
-            if (mode == "scroll") { StartScroll(new FakeScrollPage(420, 300, 1800, 36, 24), "test page"); return null; }
+            if (mode == "scroll") { StartScroll(new FakeScrollPage(420, 300, 1800, 36, 24) { Horizontal = scrollAcross }, "test page"); return null; }
             if (mode == "record") return StartRecording(new PxRect(v.W / 4, v.H / 4, v.W / 2, v.H / 2));
             if (mode == "color") { var c = Img.Hex(Img.PixelAt(full, v.W / 4, v.H / 4)); Clip.SetText(c); Flash("droplet", "Copied " + c, 2); return null; }
             var r = mode == "window" ? new PxRect((int)(v.W * 0.06), (int)(v.H * 0.12), (int)(v.W * 0.36), (int)(v.H * 0.5)) : new PxRect(v.W / 4, v.H / 4, v.W / 2, v.H / 2);
@@ -244,8 +247,8 @@ namespace HallowCapture
             }
             if (r.Mode == OverlayMode.Scroll)
             {
-                if (r.Rect.W < 40 || r.Rect.H < 60) { Flash("triangle-exclamation", "That part is too small to scroll - pick at least 40 x 60 pixels.", 4); return; }
-                StartScroll(new WindowScrollTarget(Screen, r.Rect), null); return;
+                if (scrollAcross ? (r.Rect.W < 60 || r.Rect.H < 40) : (r.Rect.W < 40 || r.Rect.H < 60)) { Flash("triangle-exclamation", "That part is too small to scroll - pick at least " + (scrollAcross ? "60 x 40" : "40 x 60") + " pixels.", 4); return; }
+                StartScroll(new WindowScrollTarget(Screen, r.Rect, scrollAcross), null); return;
             }
             if (r.Image == null) return;
             if (r.Mode == OverlayMode.Ocr) { RunOcr(r.Image); return; }
@@ -253,7 +256,7 @@ namespace HallowCapture
         }
 
         // ================================================================ scrolling capture
-        bool scrolling;
+        bool scrolling, scrollAcross;   // 1.5: scrollAcross = this one scrolls right
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
         ScrollStopBar scrollBar; volatile bool scrollStop;
         public void StopScroll() { scrollStop = true; }
@@ -266,7 +269,7 @@ namespace HallowCapture
             {
                 scrollBar = new ScrollStopBar { OnStop = StopScroll }; scrollBar.Show(); scrollBar.UpdateLayout(); scrollBar.PlaceFor(region.Value);
             }
-            else Flash("arrows-up-down", "Scrolling and stitching... Esc stops.", 30);
+            else Flash(scrollAcross ? "arrow-right-arrow-left" : "arrows-up-down", "Scrolling and stitching... Esc stops.", 30);
             new Thread(() =>
             {
                 BitmapSource img = null; string note = null, err = null;
@@ -280,7 +283,7 @@ namespace HallowCapture
                         if (scrollStop) { ses.StopNote = "Stopped - everything up to there is kept."; return true; }
                         return (GetAsyncKeyState(0x1B) & 0x8000) != 0 || Games.FullscreenOn;
                     };
-                    ses.Progress = h => ui.BeginInvoke(new Action(() => { if (scrollBar != null) scrollBar.SetHeight(h); else Flash("arrows-up-down", "Scrolling and stitching... " + h.ToString("N0") + " px so far. Esc stops.", 30); }));
+                    ses.Progress = h => ui.BeginInvoke(new Action(() => { if (scrollBar != null) scrollBar.SetHeight(h); else Flash(ses.Horizontal ? "arrow-right-arrow-left" : "arrows-up-down", "Scrolling and stitching... " + h.ToString("N0") + " px so far. Esc stops.", 30); }));
                     img = ses.Run(); note = ses.Note; if (img != null) img.Freeze();
                 }
                 catch (Exception e) { err = e.Message; }
@@ -317,11 +320,29 @@ namespace HallowCapture
             AudioCapture audio = null; string soundNote = null;
             if (S.RecordSound && fmt == "mp4")
             {
-                var wanted = new List<IAudioSource>();
+                var wanted = new List<IAudioSource>(); var notes = new List<string>(); var real = new List<WasapiSource>();
                 if (Paths.TestMode || !Screen.Real) { if (S.RecordSystemSound) wanted.Add(new ToneSource(440, 0.2)); if (S.RecordMic) wanted.Add(new ToneSource(660, 0.1)); }   // test mode: a made-up tone, never a device
-                else { if (S.RecordSystemSound) wanted.Add(new WasapiSource(true)); if (S.RecordMic) wanted.Add(new WasapiSource(false)); }
+                else
+                {
+                    // 1.5: the picked devices (by id) while they're connected, else Windows' default
+                    string n1 = null, n2 = null;
+                    if (S.RecordSystemSound)
+                    {
+                        var id = S.RecordSpeakerId == null ? null : AudioDevices.Resolve(S.RecordSpeakerId, S.RecordSpeakerName, AudioDevices.List(true), true, out n1);
+                        if (S.RecordSpeakerId != null && n1 != null) notes.Add(n1);
+                        var w1 = new WasapiSource(true, id); real.Add(w1); wanted.Add(w1);
+                    }
+                    if (S.RecordMic)
+                    {
+                        var id = S.RecordMicId == null ? null : AudioDevices.Resolve(S.RecordMicId, S.RecordMicName, AudioDevices.List(false), false, out n2);
+                        if (S.RecordMicId != null && n2 != null) notes.Add(n2);
+                        var w2 = new WasapiSource(false, id); real.Add(w2); wanted.Add(w2);
+                    }
+                }
                 audio = AudioCapture.Open(wanted, 3000);
-                if (audio.Failed.Count > 0) soundNote = "No " + string.Join(", no ", audio.Failed) + ".";
+                foreach (var ws in real) if (ws.Fallback != null) notes.Add(ws.Fallback);
+                if (audio.Failed.Count > 0) notes.Add("no " + string.Join(", no ", audio.Failed));
+                if (notes.Count > 0) { var t = string.Join("; ", notes) + "."; soundNote = char.ToUpperInvariant(t[0]) + t.Substring(1); }
                 if (audio.Count == 0) { audio.Dispose(); audio = null; }
             }
             else if (S.RecordSound) soundNote = "GIF recordings have no sound (pick MP4 for sound).";
@@ -700,7 +721,9 @@ namespace HallowCapture
             if (cmd == "capture")
             {
                 var mode = arg == "" ? "region" : arg == "fullscreen" || arg == "monitor" ? "screen" : arg == "scrolling" ? "scroll" : arg;
-                if (!new[] { "region", "window", "screen", "all", "scroll", "record" }.Contains(mode)) return "error use capture region, window, screen, all, scroll or record";
+                // 1.5: "capture scroll right" / "capture scroll down" (plain "capture scroll" follows the setting)
+                if (mode == "scroll" && parts.Length > 2 && (parts[2].ToLowerInvariant() == "right" || parts[2].ToLowerInvariant() == "down")) mode = "scroll-" + parts[2].ToLowerInvariant();
+                if (!new[] { "region", "window", "screen", "all", "scroll", "scroll-right", "scroll-down", "record" }.Contains(mode)) return "error use capture region, window, screen, all, scroll [right|down] or record";
                 int delay = 0; int di = Array.FindIndex(parts, p => p.ToLowerInvariant() == "delay");
                 if (di > 0 && di + 1 < parts.Length && (!int.TryParse(parts[di + 1], out delay) || delay < 0 || delay > 30)) return "error delay is 0 to 30 seconds";
                 string err = null, before = null, after = null;

@@ -335,13 +335,15 @@ namespace HallowCapture
         public static readonly Guid MF_MT_AUDIO_BITS_PER_SAMPLE = new Guid("f2deb57f-40fa-4764-aa33-ed4f2d1ff669");
         public static readonly Guid CODECAPI_AVEncMPVGOPSize = new Guid("95f31b26-95a4-41aa-9303-246a7fc6eef1");
         public const int FirstVideo = -4, FirstAudio = -3;   // MF_SOURCE_READER_FIRST_VIDEO_STREAM / _AUDIO_STREAM
-        public static void Seek(IMFSourceReader r, long ms)
+        public static void Seek(IMFSourceReader r, long ms) { SeekTicks(r, Math.Max(0, ms) * 10000); }
+        // 1.5: to the exact 100 ns time (quick cut seeks onto a key frame, which a millisecond rounded down would miss)
+        public static void SeekTicks(IMFSourceReader r, long ticks)
         {
             var pv = Marshal.AllocCoTaskMem(24);
             try
             {
                 for (int i = 0; i < 24; i++) Marshal.WriteByte(pv, i, 0);
-                Marshal.WriteInt16(pv, 0, 20); Marshal.WriteInt64(pv, 8, Math.Max(0, ms) * 10000);   // VT_I8, 100 ns units
+                Marshal.WriteInt16(pv, 0, 20); Marshal.WriteInt64(pv, 8, Math.Max(0, ticks));   // VT_I8, 100 ns units
                 Check(r.SetCurrentPosition(Guid.Empty, pv));
             }
             finally { Marshal.FreeCoTaskMem(pv); }
@@ -447,7 +449,7 @@ namespace HallowCapture
     {
         void GetStreamSelection();
         [PreserveSig] int SetStreamSelection(int stream, bool selected);
-        void GetNativeMediaType();
+        [PreserveSig] int GetNativeMediaType(int stream, int typeIndex, out IMFMediaType t);   // 1.5: quick cut (the compressed types)
         [PreserveSig] int GetCurrentMediaType(int stream, out IMFMediaType t);
         [PreserveSig] int SetCurrentMediaType(int stream, IntPtr reserved, IMFMediaType t);
         [PreserveSig] int SetCurrentPosition([In, MarshalAs(UnmanagedType.LPStruct)] Guid timeFormat, IntPtr propVariant);   // 1.4: trim

@@ -21,24 +21,41 @@ namespace HallowCapture
 
     public class Stitcher
     {
-        public readonly int W, H;
-        public int MaxHeight = 20000;
+        public readonly int W, H;                 // the view, as grabbed
+        public readonly bool Horizontal;          // 1.5: the page scrolls right - the stitcher works in columns
+        public int MaxHeight = 20000;             // the longest picture (its width when horizontal)
         public int Frames { get; private set; }
         public int LastShift { get; private set; }
-        public int Top { get; private set; }      // fixed header rows (from the first pair)
-        public int Bottom { get; private set; }   // fixed footer rows
+        public int Top { get; private set; }      // fixed header rows (from the first pair) - fixed left columns when horizontal
+        public int Bottom { get; private set; }   // fixed footer rows - fixed right columns when horizontal
+        readonly int w, h;                        // the view as the stitcher sees it (turned on its side when horizontal)
         readonly int x0, x1;                      // the columns that are compared
         readonly List<byte[]> rows = new List<byte[]>();
         byte[][] footer = new byte[0][];
         ulong[] prevHash; bool fixedKnown;
 
-        public Stitcher(int w, int h)
+        public Stitcher(int width, int height) : this(width, height, false) { }
+        // horizontal: every view is turned on its side (columns become rows), stitched like a tall page and turned back at the end -
+        // a sticky first column is the "header", and the horizontal scroll bar at the bottom lands in the band that's left out
+        public Stitcher(int width, int height, bool horizontal)
         {
-            W = w; H = h;
-            int right = w >= 200 ? Math.Min(40, w / 10) : 0;   // scroll bars live on the right: their thumb moves every step
+            W = width; H = height; Horizontal = horizontal;
+            w = horizontal ? height : width; h = horizontal ? width : height;
+            int right = w >= 200 ? Math.Min(40, w / 10) : 0;   // scroll bars live on the right (at the bottom when horizontal): their thumb moves every step
             x0 = 0; x1 = w - right;
         }
-        public int Height { get { return rows.Count + footer.Length; } }
+        public int Height { get { return rows.Count + footer.Length; } }   // the length so far (the width of a horizontal picture)
+        public int Across { get { return h; } }                             // the view's size in the scrolling direction
+
+        // a width x height Bgra32 picture turned on its side: (x, y) -> (y, x), so it is `height` wide and `width` high. Twice = the same.
+        public static byte[] Transpose(byte[] px, int width, int height)
+        {
+            var o = new byte[px.Length];
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                    Buffer.BlockCopy(px, (y * width + x) * 4, o, (x * height + y) * 4, 4);
+            return o;
+        }
 
         // one hash per row (FNV-1a over the compared columns), and whether the row is a single colour
         public static ulong[] RowHashes(byte[] px, int w, int h, int x0, int x1, out bool[] uniform)
@@ -97,38 +114,39 @@ namespace HallowCapture
         // adds the next view (Bgra32, W x H)
         public StitchResult Add(byte[] frame, int expected)
         {
-            bool[] uni; var hs = RowHashes(frame, W, H, x0, x1, out uni);
+            if (Horizontal) frame = Transpose(frame, W, H);   // columns -> rows
+            bool[] uni; var hs = RowHashes(frame, w, h, x0, x1, out uni);
             if (Frames == 0)
             {
-                for (int y = 0; y < H; y++) rows.Add(Row(frame, y));
+                for (int y = 0; y < h; y++) rows.Add(Row(frame, y));
                 prevHash = hs; Frames = 1; return StitchResult.First;
             }
             if (!fixedKnown)
             {
                 int t, b; FixedBands(prevHash, hs, out t, out b);
-                if (t >= H) return StitchResult.End;   // nothing moved yet: keep looking for the fixed bands
+                if (t >= h) return StitchResult.End;   // nothing moved yet: keep looking for the fixed bands
                 Top = t; Bottom = b; fixedKnown = true;
                 rows.RemoveRange(rows.Count - Bottom, Bottom);   // the first view's footer goes to the very end instead
             }
             int s = FindShift(prevHash, hs, uni, Top, Bottom, expected);
             if (s == 0) return StitchResult.End;
             if (s < 0) return StitchResult.NoOverlap;
-            int bandEnd = H - Bottom;
+            int bandEnd = h - Bottom;
             for (int y = bandEnd - s; y < bandEnd; y++) rows.Add(Row(frame, y));
             footer = new byte[Bottom][]; for (int i = 0; i < Bottom; i++) footer[i] = Row(frame, bandEnd + i);
             prevHash = hs; Frames++; LastShift = s;
             return rows.Count + footer.Length >= MaxHeight ? StitchResult.Full : StitchResult.Added;
         }
-        byte[] Row(byte[] px, int y) { var r = new byte[W * 4]; Buffer.BlockCopy(px, y * W * 4, r, 0, W * 4); return r; }
+        byte[] Row(byte[] px, int y) { var r = new byte[w * 4]; Buffer.BlockCopy(px, y * w * 4, r, 0, w * 4); return r; }
 
-        // the long picture: header + every new band + the last footer
+        // the long picture: header + every new band + the last footer. Horizontal: turned back, so it is `height` wide and H high.
         public byte[] Pixels(out int height)
         {
             var all = rows.Concat(footer).Take(MaxHeight).ToList(); height = all.Count;
-            var o = new byte[W * 4 * height]; for (int y = 0; y < height; y++) Buffer.BlockCopy(all[y], 0, o, y * W * 4, W * 4);
-            return o;
+            var o = new byte[w * 4 * height]; for (int y = 0; y < height; y++) Buffer.BlockCopy(all[y], 0, o, y * w * 4, w * 4);
+            return Horizontal ? Transpose(o, w, height) : o;
         }
-        public BitmapSource Result() { int h; var px = Pixels(out h); return h == 0 ? null : Img.Make(W, h, px); }
+        public BitmapSource Result() { int n; var px = Pixels(out n); if (n == 0) return null; return Horizontal ? Img.Make(n, H, px) : Img.Make(W, n, px); }
     }
 
     // what a scrolling capture scrolls and grabs
@@ -137,10 +155,12 @@ namespace HallowCapture
         int W { get; }
         int H { get; }
         byte[] Grab();                              // the view now, Bgra32 W x H
-        bool Step(string method, int notches);      // scroll down; false = this method can't be used here
+        bool Step(string method, int notches);      // scroll down (right when horizontal); false = this method can't be used here
         string[] Methods { get; }                   // in the order to try them
         void Done();
     }
+    // 1.5: a target that scrolls sideways (wide spreadsheets, timelines) - the session stitches columns instead of rows
+    public interface IHorizontalScroll { bool Horizontal { get; } }
 
     public class ScrollSession
     {
@@ -152,11 +172,12 @@ namespace HallowCapture
         public volatile string StopNote;            // 1.4: what to say when StopRequested (the Stop bar sets "Stopped." - Esc keeps its own)
         public string MethodUsed;
         public Stitcher Stitch;
-        public ScrollSession(IScrollTarget target) { t = target; }
+        public readonly bool Horizontal;            // 1.5: the target scrolls right
+        public ScrollSession(IScrollTarget target) { t = target; Horizontal = target is IHorizontalScroll && ((IHorizontalScroll)target).Horizontal; }
 
         public BitmapSource Run()
         {
-            Stitch = new Stitcher(t.W, t.H);
+            Stitch = new Stitcher(t.W, t.H, Horizontal);
             byte[] last = t.Grab(); Stitch.Add(last, 0);
             var methods = t.Methods; int mi = 0, notches = 1, expected = 0, stillCount = 0; double perNotch = 0;
             try
@@ -178,11 +199,11 @@ namespace HallowCapture
                     if (r == StitchResult.NoOverlap) { Note = "Stopped where the views no longer overlapped (the page changed or jumped) - kept everything up to there."; break; }
                     last = f; MethodUsed = methods[mi];
                     perNotch = Stitch.LastShift / (double)notches;
-                    int band = t.H - Stitch.Top - Stitch.Bottom;
+                    int band = Stitch.Across - Stitch.Top - Stitch.Bottom;
                     notches = Math.Max(1, Math.Min(12, (int)(band * 0.55 / Math.Max(1, perNotch))));
                     expected = (int)Math.Round(perNotch * notches);
                     if (Progress != null) Progress(Stitch.Height);
-                    if (r == StitchResult.Full) { Note = "Stopped at " + Stitch.MaxHeight + " pixels (the longest picture Hallow Capture makes)."; break; }
+                    if (r == StitchResult.Full) { Note = "Stopped at " + Stitch.MaxHeight + " pixels (the " + (Horizontal ? "widest" : "longest") + " picture Hallow Capture makes)."; break; }
                 }
             }
             finally { t.Done(); }
@@ -211,21 +232,24 @@ namespace HallowCapture
     }
 
     // the real thing: a region of the screen and the window under its middle
-    public class WindowScrollTarget : IScrollTarget
+    public class WindowScrollTarget : IScrollTarget, IHorizontalScroll
     {
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Native.POINT p);
         [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr wp, IntPtr lp);
         [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, MINPUT[] inputs, int size);
         [StructLayout(LayoutKind.Sequential)] struct MINPUT { public int type; public int dx, dy, mouseData; public uint flags, time; public IntPtr extra; }
-        readonly IScreenSource screen; readonly PxRect r; readonly IntPtr target; Native.POINT oldCursor; bool movedCursor;
-        public WindowScrollTarget(IScreenSource s, PxRect region)
+        readonly IScreenSource screen; readonly PxRect r; readonly IntPtr target; Native.POINT oldCursor; bool movedCursor; readonly bool across;
+        public WindowScrollTarget(IScreenSource s, PxRect region) : this(s, region, false) { }
+        // 1.5: horizontal = scroll right (WM_MOUSEHWHEEL, WM_HSCROLL, then real sideways wheel input)
+        public WindowScrollTarget(IScreenSource s, PxRect region, bool horizontal)
         {
-            screen = s; r = region;
+            screen = s; r = region; across = horizontal;
             target = WindowFromPoint(new Native.POINT { X = r.X + r.W / 2, Y = r.Y + r.H / 2 });
         }
         public int W { get { return r.W; } }
         public int H { get { return r.H; } }
         public PxRect Region { get { return r; } }   // 1.4: where the Stop bar goes next to
+        public bool Horizontal { get { return across; } }
         public string[] Methods { get { return new[] { "wheel", "lines", "input" }; } }
         public byte[] Grab() { return Img.Pixels(screen.Grab(r)); }
         public bool Step(string method, int notches)
@@ -235,13 +259,14 @@ namespace HallowCapture
             {
                 if (target == IntPtr.Zero) return false;
                 var lp = new IntPtr(((y & 0xFFFF) << 16) | (x & 0xFFFF));
-                for (int i = 0; i < notches; i++) PostMessage(target, 0x020A, new IntPtr(unchecked((short)-120) << 16), lp);   // WM_MOUSEWHEEL
+                if (across) for (int i = 0; i < notches; i++) PostMessage(target, 0x020E, new IntPtr(120 << 16), lp);              // WM_MOUSEHWHEEL, + = right
+                else for (int i = 0; i < notches; i++) PostMessage(target, 0x020A, new IntPtr(unchecked((short)-120) << 16), lp);   // WM_MOUSEWHEEL
                 return true;
             }
             if (method == "lines")
             {
                 if (target == IntPtr.Zero) return false;
-                for (int i = 0; i < notches * 3; i++) PostMessage(target, 0x0115, new IntPtr(1), IntPtr.Zero);                 // WM_VSCROLL, SB_LINEDOWN
+                for (int i = 0; i < notches * 3; i++) PostMessage(target, across ? 0x0114 : 0x0115, new IntPtr(1), IntPtr.Zero);   // WM_HSCROLL SB_LINERIGHT / WM_VSCROLL SB_LINEDOWN
                 return true;
             }
             if (method == "input")
@@ -250,7 +275,7 @@ namespace HallowCapture
                 if (!movedCursor) { Native.GetCursorPos(out oldCursor); movedCursor = true; }
                 Native.SetCursorPos(x, y);
                 var inp = new MINPUT[notches];
-                for (int i = 0; i < notches; i++) inp[i] = new MINPUT { type = 0, mouseData = -120, flags = 0x0800 };       // MOUSEEVENTF_WHEEL
+                for (int i = 0; i < notches; i++) inp[i] = across ? new MINPUT { type = 0, mouseData = 120, flags = 0x01000 } : new MINPUT { type = 0, mouseData = -120, flags = 0x0800 };   // MOUSEEVENTF_HWHEEL (+ = right) / MOUSEEVENTF_WHEEL
                 return SendInput((uint)notches, inp, Marshal.SizeOf(typeof(MINPUT))) == notches;
             }
             return false;
@@ -259,9 +284,12 @@ namespace HallowCapture
     }
 
     // a made-up page for tests and test mode: a sticky header and footer, rows of "text", a scroll bar whose thumb moves
-    public class FakeScrollPage : IScrollTarget
+    // 1.5: Horizontal = the same page turned on its side - a wide page that scrolls right, a sticky first and last column, the scroll
+    // bar along the bottom; W / H, Grab and Expected are then the turned pictures (View stays the upright page)
+    public class FakeScrollPage : IScrollTarget, IHorizontalScroll
     {
         public readonly byte[] Doc; public readonly int DocH, Header, Footer; readonly int w, h; int offset;
+        public bool Horizontal { get; set; }
         public bool IgnoreWheel;          // like an app that blocks scroll messages (only "input" works)
         public int PxPerNotch = 53;
         public int Steps;
@@ -289,8 +317,8 @@ namespace HallowCapture
             }
             return px;
         }
-        public int W { get { return w; } }
-        public int H { get { return h; } }
+        public int W { get { return Horizontal ? h : w; } }
+        public int H { get { return Horizontal ? w : h; } }
         public int Band { get { return h - Header - Footer; } }
         public int MaxOffset { get { return DocH - Band; } }
         public string[] Methods { get { return new[] { "wheel", "lines", "input" }; } }
@@ -301,7 +329,7 @@ namespace HallowCapture
             offset = Math.Min(MaxOffset, offset + notches * PxPerNotch); return true;
         }
         public void Done() { }
-        public byte[] Grab() { return View(offset); }
+        public byte[] Grab() { return Horizontal ? Stitcher.Transpose(View(offset), w, h) : View(offset); }
         public byte[] View(int off)
         {
             var px = new byte[w * h * 4];
@@ -332,7 +360,7 @@ namespace HallowCapture
             Buffer.BlockCopy(top, 0, px, 0, Header * w * 4);
             Buffer.BlockCopy(Doc, 0, px, Header * w * 4, DocH * w * 4);
             Buffer.BlockCopy(end, (h - Footer) * w * 4, px, (Header + DocH) * w * 4, Footer * w * 4);
-            return px;
+            return Horizontal ? Stitcher.Transpose(px, w, height) : px;
         }
     }
 }

@@ -18,7 +18,8 @@ using System.Windows.Threading;
 
 namespace HallowCapture
 {
-    public class TrimJob { public long Start, End; public bool Gif; public int Fps, Width; public bool Replace; }
+    // 1.5: Quick = the quick cut (no re-encoding, snapped to key frames); Target = where Save as points (null = next to the recording)
+    public class TrimJob { public long Start, End; public bool Gif; public int Fps, Width; public bool Replace; public bool Quick; public string Target; }
 
     public class TrimHost
     {
@@ -29,6 +30,8 @@ namespace HallowCapture
         public Action Cancel;                                                     // stops a running save
         public Func<string, string> Folder;                                       // show the new file in File Explorer
         public Action Closed;
+        public Action<Action<KeyFrameInfo>> KeyFrames;                            // 1.5: the key frames for the quick cut (null = unknown) - UI thread
+        public Func<TrimJob, string> PickPath;                                    // 1.5: Save as - the file picked, or null
     }
 
     public class TrimWindow : Window
@@ -39,7 +42,9 @@ namespace HallowCapture
         readonly RangeBar bar; readonly TextBlock rangeText = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
         readonly TextBlock estimate = new TextBlock { Foreground = null, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         readonly TextBlock message = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-        RadioButton videoPill, gifPill; ComboBox fpsBox, widthBox; StackPanel gifOpts; CheckBox replace; Button save, cancel, folderBtn; TextBlock fpsLabel, widthLabel;
+        RadioButton videoPill, gifPill; ComboBox fpsBox, widthBox; StackPanel gifOpts; CheckBox replace, quick; Button save, cancel, folderBtn, saveAs; TextBlock fpsLabel, widthLabel;
+        readonly TextBlock snapText = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+        KeyFrameInfo keys; bool keysAsked;   // 1.5: the quick cut
         readonly DispatcherTimer estimateLater = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
         bool working; string lastFile;
         public readonly List<int> FpsChoices, WidthChoices;
@@ -80,7 +85,9 @@ namespace HallowCapture
             var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             cancel = Ui.Ghost("Cancel", "Close (Esc) - or stop the saving", DoCancel); cancel.Margin = new Thickness(0, 0, 6, 0);
             save = Ui.AccentBtn("Save video", "Save the part as a new file next to the recording", SaveNow);
-            right.Children.Add(cancel); right.Children.Add(save);
+            saveAs = Ui.Ghost("Save as...", "Pick where the part goes and its name (never over the recording itself)", SaveAsNow); saveAs.Margin = new Thickness(0, 0, 6, 0);
+            saveAs.Visibility = h.PickPath != null ? Visibility.Visible : Visibility.Collapsed;
+            right.Children.Add(cancel); right.Children.Add(saveAs); right.Children.Add(save);
             DockPanel.SetDock(right, Dock.Right); actions.Children.Add(right);
             DockPanel.SetDock(actions, Dock.Bottom); root.Children.Add(actions);
 
@@ -89,7 +96,14 @@ namespace HallowCapture
             folderBtn.Visibility = Visibility.Collapsed; DockPanel.SetDock(folderBtn, Dock.Right); msgRow.Children.Add(folderBtn);
             replace = Ui.Switch("Replace the original (it goes to the Recycle Bin)", false, v => { });
             replace.ToolTip = "Off: the trimmed part is saved as a new file and the recording stays as it is";
-            msgRow.Children.Add(replace);
+            replace.Margin = new Thickness(0, 4, 18, 4);
+            // 1.5: the quick cut - the pictures and sound copied as they are, the cut snapped to key frames
+            quick = Ui.Switch("Quick cut - no re-encoding", false, v => QuickChanged());
+            quick.ToolTip = "Copies the video and sound as they are (seconds, no quality lost) - the cut snaps to the key frames around your part";
+            quick.Margin = new Thickness(0, 4, 18, 4);
+            var switches = new WrapPanel { Orientation = Orientation.Horizontal };
+            switches.Children.Add(quick); switches.Children.Add(replace);
+            msgRow.Children.Add(switches);
             var msgBox = new StackPanel(); msgBox.Children.Add(msgRow);
             message.Margin = new Thickness(20, 2, 20, 0); msgBox.Children.Add(message);
             DockPanel.SetDock(msgBox, Dock.Bottom); root.Children.Add(msgBox);
@@ -99,6 +113,7 @@ namespace HallowCapture
             var times = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
             DockPanel.SetDock(estimate, Dock.Right); times.Children.Add(estimate); times.Children.Add(rangeText);
             range.Children.Add(times);
+            snapText.Foreground = Accent.Brush; snapText.Visibility = Visibility.Collapsed; range.Children.Add(snapText);
             DockPanel.SetDock(range, Dock.Bottom); root.Children.Add(range);
 
             // the picture: a quiet well like the editor's
@@ -124,7 +139,32 @@ namespace HallowCapture
         public string RangeText { get { return rangeText.Text; } }
         public string EstimateText { get { return estimate.Text; } }
         public string Message { get { return message.Text; } set { message.Text = value; } }
-        TrimJob Job() { return new TrimJob { Start = Start, End = End, Gif = Gif, Fps = Fps, Width = Gif ? OutWidth : info.W, Replace = !Gif && Replace }; }
+        public bool QuickAvailable { get { return info.Ext == "mp4"; } }
+        public bool Quick { get { return QuickAvailable && !Gif && quick.IsChecked == true; } set { quick.IsChecked = value; QuickChanged(); } }
+        public string SnapText { get { return snapText.Visibility == Visibility.Visible ? snapText.Text : ""; } }
+        public bool SaveAsShown { get { return saveAs.Visibility == Visibility.Visible; } }
+        TrimJob Job() { return new TrimJob { Start = Start, End = End, Gif = Gif, Fps = Fps, Width = Gif ? OutWidth : info.W, Replace = !Gif && Replace, Quick = Quick }; }
+        // 1.5: the key frames are asked for once, the first time the quick cut is switched on
+        void QuickChanged()
+        {
+            if (quick == null || save == null) return;
+            if (Quick && !keysAsked && h.KeyFrames != null)
+            {
+                keysAsked = true;
+                h.KeyFrames(k => { keys = k; if (k == null) snapText.Text = "Couldn't find the key frames - the quick cut keeps the whole recording's nearest ones when saving."; UpdateSnap(); EstimateNow(); });
+            }
+            UpdateSnap(); EstimateNow();
+        }
+        // what the quick cut will keep - snapped to the key frames, said before saving
+        void UpdateSnap()
+        {
+            if (snapText == null || quick == null) return;
+            if (!Quick) { snapText.Visibility = Visibility.Collapsed; return; }
+            snapText.Visibility = Visibility.Visible;
+            if (keys == null) { if (h.KeyFrames != null && !snapText.Text.StartsWith("Couldn")) snapText.Text = "Finding the key frames..."; return; }
+            long from, to; QuickCut.Snap(keys.Keys, keys.Duration > 0 ? keys.Duration : info.DurationMs * QuickCut.Tick, Start * QuickCut.Tick, End * QuickCut.Tick, out from, out to);
+            snapText.Text = QuickCut.Describe(Start, End, from / QuickCut.Tick, to / QuickCut.Tick);
+        }
 
         void KindChanged()
         {
@@ -132,6 +172,8 @@ namespace HallowCapture
             bool g = gifPill.IsChecked == true;
             gifOpts.Visibility = g ? Visibility.Visible : Visibility.Collapsed;
             replace.Visibility = g ? Visibility.Collapsed : Visibility.Visible;
+            quick.Visibility = g || !QuickAvailable ? Visibility.Collapsed : Visibility.Visible;
+            UpdateSnap();
             save.Content = g ? "Save GIF" : "Save video";
             save.ToolTip = g ? "Save the part as a GIF next to the recording" : "Save the part as a new " + info.Ext.ToUpperInvariant() + " next to the recording";
             EstimateNow();
@@ -140,6 +182,7 @@ namespace HallowCapture
         void UpdateRange(bool soon)
         {
             rangeText.Text = Clips.Time(Start, true) + "  –  " + Clips.Time(End, true) + "   ·   " + ((End - Start) / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s";
+            UpdateSnap();
             if (soon) EstimateSoon(); else EstimateNow();
         }
         void ShowFrame(long ms) { if (h.Frame != null) h.Frame(ms, b => { if (b != null) preview.Source = b; }); }
@@ -148,15 +191,23 @@ namespace HallowCapture
         {
             if (h.Estimate == null || bar == null) return;
             var job = Job(); estimate.Text = job.Gif ? "Working out the size..." : "";
-            h.Estimate(job, t => { var now = Job(); if (now.Gif == job.Gif && now.Start == job.Start && now.End == job.End && now.Fps == job.Fps && now.Width == job.Width) estimate.Text = t; });
+            h.Estimate(job, t => { var now = Job(); if (now.Gif == job.Gif && now.Start == job.Start && now.End == job.End && now.Fps == job.Fps && now.Width == job.Width && now.Quick == job.Quick) estimate.Text = t; });
         }
-        public void SaveNow()
+        public void SaveNow() { Save(Job()); }
+        // 1.5: Save as - the host asks where (never over the recording itself)
+        public void SaveAsNow()
+        {
+            if (working || h.PickPath == null) return;
+            var job = Job(); var target = h.PickPath(job); if (target == null) return;
+            job.Target = target; Save(job);
+        }
+        void Save(TrimJob job)
         {
             if (working || h.Save == null) return;
-            working = true; save.IsEnabled = false; folderBtn.Visibility = Visibility.Collapsed; message.Text = "Saving...";
-            h.Save(Job(), p => message.Text = p, (file, msg) =>
+            working = true; save.IsEnabled = false; saveAs.IsEnabled = false; folderBtn.Visibility = Visibility.Collapsed; message.Text = "Saving...";
+            h.Save(job, p => message.Text = p, (file, msg) =>
             {
-                working = false; save.IsEnabled = true; message.Text = msg; lastFile = file;
+                working = false; save.IsEnabled = true; saveAs.IsEnabled = true; message.Text = msg; lastFile = file;
                 folderBtn.Visibility = file != null && h.Folder != null ? Visibility.Visible : Visibility.Collapsed;
             });
         }
@@ -168,6 +219,7 @@ namespace HallowCapture
             fpsLabel.Visibility = widthLabel.Visibility = n ? Visibility.Collapsed : Visibility.Visible;
             fpsBox.Width = n ? 80 : 92; widthBox.Width = n ? 96 : 112; widthBox.Margin = new Thickness(n ? 6 : 0, 0, 0, 0);
             cancel.Tag = n ? "icon" : null; cancel.Padding = n ? new Thickness(8, 7, 8, 7) : new Thickness(10, 6, 10, 6);
+            saveAs.Content = n ? "Save as" : "Save as...";
         }
     }
 
@@ -233,12 +285,41 @@ namespace HallowCapture
         public TrimHost MakeTrimHost(string path, VideoInfo info)
         {
             var frames = new FrameWorker(path, ui); int estimateGen = 0; volatile_flag cancel = new volatile_flag();
+            // 1.5: the key frames for the quick cut - found once (on a background thread), then kept
+            KeyFrameInfo keyCache = null; var keyGate = new object();
+            Func<KeyFrameInfo> keysNow = () => { lock (keyGate) { if (keyCache == null) keyCache = QuickCut.KeyFrames(path, null); return keyCache; } };
+            Func<KeyFrameInfo, TrimJob, long[]> snapped = (k, job) =>
+            {
+                long from, to; QuickCut.Snap(k.Keys, k.Duration > 0 ? k.Duration : info.DurationMs * QuickCut.Tick, job.Start * QuickCut.Tick, job.End * QuickCut.Tick, out from, out to);
+                return new[] { from, to };
+            };
             return new TrimHost
             {
                 Name = Path.GetFileName(path), Info = info,
                 Frame = (ms, done) => frames.Request(ms, done),
+                KeyFrames = done => Background(() =>
+                {
+                    KeyFrameInfo k = null; try { k = keysNow(); } catch { k = null; }
+                    ui.BeginInvoke(new Action(() => done(k)));
+                }),
+                // Save as: a file picker (never in test mode or --snap); the recording itself is refused when saving
+                PickPath = Paths.TestMode || Snap.On ? (Func<TrimJob, string>)null : job =>
+                {
+                    bool gifOut = job.Gif || info.Ext == "gif"; var ext = gifOut ? "gif" : "mp4";
+                    var suggest = Clips.OutPath(path, job.Gif ? (info.Ext == "gif" ? " (export)" : "") : job.Quick ? " (cut)" : " (trimmed)", ext);
+                    var d = new Microsoft.Win32.SaveFileDialog { Title = "Save the part as", InitialDirectory = Path.GetDirectoryName(path), FileName = Path.GetFileName(suggest), DefaultExt = "." + ext, AddExtension = true, OverwritePrompt = true, Filter = gifOut ? "GIF animation|*.gif" : "MP4 video|*.mp4" };
+                    return d.ShowDialog() == true ? d.FileName : null;
+                },
                 Estimate = (job, done) =>
                 {
+                    if (job.Quick)
+                    {
+                        // the samples are copied as they are: the snapped part's share of the file
+                        KeyFrameInfo k; lock (keyGate) k = keyCache;
+                        if (k == null) { done("MP4  ·  quick cut"); return; }
+                        var ft = snapped(k, job);
+                        done("MP4  ·  quick cut  ·  about " + RecordingCard.Size(QuickCut.Estimate(info.Bytes, k.Duration > 0 ? k.Duration : info.DurationMs * QuickCut.Tick, ft[0], ft[1]))); return;
+                    }
                     if (!job.Gif) { done((info.Ext == "gif" ? "GIF" : "MP4") + "  ·  about " + RecordingCard.Size(Clips.EstimateMp4(info.Bytes, info.DurationMs, job.Start, job.End))); return; }
                     int mine = Interlocked.Increment(ref estimateGen);
                     Background(() =>
@@ -254,9 +335,20 @@ namespace HallowCapture
                 {
                     if (!File.Exists(path)) { done(null, "The recording isn't there any more (replaced or moved) - open the new file from the library to trim it again."); return; }
                     cancel.On = false;
-                    bool gifOut = job.Gif || info.Ext == "gif";
-                    var dst = Clips.OutPath(path, job.Gif ? (info.Ext == "gif" ? " (export)" : "") : " (trimmed)", gifOut ? "gif" : "mp4");
-                    long lastTick = 0;
+                    bool gifOut = job.Gif || info.Ext == "gif"; var ext = gifOut ? "gif" : "mp4";
+                    bool quickCut = job.Quick && !gifOut;
+                    // 1.5: Save as - anywhere but over the recording itself; a file that's there already (the picker asked) is only replaced
+                    // once the new one is complete, so a failed or stopped save never loses it
+                    string target = null;
+                    if (job.Target != null)
+                    {
+                        target = job.Target;
+                        if (!string.Equals(Path.GetExtension(target), "." + ext, StringComparison.OrdinalIgnoreCase)) target += "." + ext;
+                        if (QuickCut.SamePath(target, path)) { done(null, "That's the recording itself - pick another name (the original is never overwritten)."); return; }
+                    }
+                    var dst = target == null ? Clips.OutPath(path, job.Gif ? (info.Ext == "gif" ? " (export)" : "") : quickCut ? " (cut)" : " (trimmed)", ext)
+                        : File.Exists(target) ? Clips.OutPath(target, " (saving)", ext) : target;
+                    long lastTick = 0; string cutNote = null;
                     Action<double> prog = p => { var now = Environment.TickCount; if (now - lastTick < 200) return; lastTick = now; ui.BeginInvoke(new Action(() => progress("Saving " + Path.GetFileName(dst) + "... " + (int)(p * 100) + " %"))); };
                     Background(() =>
                     {
@@ -265,8 +357,17 @@ namespace HallowCapture
                         {
                             if (job.Gif) Clips.Gif(path, dst, job.Start, job.End, job.Fps, job.Width, () => cancel.On, prog);
                             else if (info.Ext == "gif") Clips.Gif(path, dst, job.Start, job.End, 0, info.W, () => cancel.On, prog);
+                            else if (quickCut)
+                            {
+                                // 1.5: no re-encoding - the samples between the key frames around the part, copied as they are
+                                var ft = snapped(keysNow(), job);
+                                QuickCut.Copy(path, dst, ft[0], ft[1], () => cancel.On, prog);
+                                long fromMs = ft[0] / QuickCut.Tick, toMs = ft[1] / QuickCut.Tick;
+                                cutNote = " Quick cut " + Clips.Time(fromMs, true) + " – " + Clips.Time(toMs, true) + (QuickCut.Snapped(job.Start * QuickCut.Tick, job.End * QuickCut.Tick, ft[0], ft[1]) ? ", snapped to the key frames around your part." : ", exactly your part.");
+                            }
                             else Clips.Mp4(path, dst, job.Start, job.End, info.W, info.H, Math.Round(info.Fps), 0, true, () => cancel.On, prog);
-                            file = dst; msg = "Saved " + Path.GetFileName(dst) + " (" + RecordingCard.Size(new FileInfo(dst).Length) + ").";
+                            if (target != null && dst != target) { File.Delete(target); File.Move(dst, target); dst = target; }   // over the file the picker said to replace
+                            file = dst; msg = "Saved " + Path.GetFileName(dst) + " (" + RecordingCard.Size(new FileInfo(dst).Length) + ")." + (cutNote ?? "");
                         }
                         catch (OperationCanceledException) { msg = "Stopped - nothing was saved."; }
                         catch (Exception e) { msg = "Couldn't save it: " + e.Message; }

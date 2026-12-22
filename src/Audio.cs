@@ -5,6 +5,8 @@
 // Foundation's own encoder. Loopback delivers nothing while the PC is silent, so every source is padded with silence to keep pace
 // with the clock (at most ~0.1 s behind); the mix is aligned with the video's clock from the first frame.
 // Tests never open a device: a made-up tone source stands in (IAudioSource), and the mixer / converter are pure functions.
+// 1.5: the speakers and microphone can be picked (IMMDeviceEnumerator lists the active ones); the pick is remembered by the device's
+// id and a device that's gone falls back to the default. Tests and --snap never ask Windows for the list (AudioDevices.Lister).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -135,12 +137,110 @@ namespace HallowCapture
         }
     }
 
+    // ================================================================ 1.5: picking the sound devices
+    public class AudioDevice
+    {
+        public string Id, Name;
+        public AudioDevice() { }
+        public AudioDevice(string id, string name) { Id = id; Name = name; }
+        public override string ToString() { return Name ?? ""; }   // what the picker shows (its themed template shows the item itself)
+    }
+    public static class AudioDevices
+    {
+        // speakers = true: playback devices (what "system sound" records), false: microphones. Only active (plugged-in, enabled) ones.
+        // Tests put their own made-up lists here; test mode and --snap get Made() - neither ever asks Windows.
+        public static Func<bool, List<AudioDevice>> Lister;
+        public static List<AudioDevice> List(bool speakers)
+        {
+            try
+            {
+                var f = Lister; List<AudioDevice> l;
+                if (f != null) l = f(speakers); else if (Paths.TestMode || Snap.On) l = Made(speakers); else l = ListWindows(speakers);
+                return l ?? new List<AudioDevice>();
+            }
+            catch { return new List<AudioDevice>(); }
+        }
+        public static List<AudioDevice> Made(bool speakers)
+        {
+            return speakers
+                ? new List<AudioDevice> { new AudioDevice("{0.0.0.00000000}.{made-up-speakers}", "Speakers (Realtek(R) Audio)"), new AudioDevice("{0.0.0.00000000}.{made-up-headset}", "Headset Earphone (USB Audio)") }
+                : new List<AudioDevice> { new AudioDevice("{0.0.1.00000000}.{made-up-mic}", "Microphone Array (Intel Smart Sound)"), new AudioDevice("{0.0.1.00000000}.{made-up-headset-mic}", "Headset Microphone (USB Audio)") };
+        }
+        public const string DefaultSpeakers = "Default speakers (Windows' choice)", DefaultMic = "Default microphone (Windows' choice)";
+        // the device to record from: the saved one while it's there, else null = Windows' default. `note` says when the pick is missing.
+        public static string Resolve(string savedId, string savedName, List<AudioDevice> available, bool speakers, out string note)
+        {
+            note = null;
+            if (string.IsNullOrEmpty(savedId)) return null;
+            if (available != null) foreach (var d in available) if (string.Equals(d.Id, savedId, StringComparison.OrdinalIgnoreCase)) return d.Id;
+            note = (string.IsNullOrEmpty(savedName) ? "the picked " + (speakers ? "speakers" : "microphone") : savedName) + " isn't connected - used the default " + (speakers ? "speakers" : "microphone");
+            return null;
+        }
+        // what the picker shows: the default first, then every device; a saved device that's gone stays in the list, marked
+        public static List<AudioDevice> Choices(List<AudioDevice> available, string savedId, string savedName, bool speakers)
+        {
+            var l = new List<AudioDevice> { new AudioDevice(null, speakers ? DefaultSpeakers : DefaultMic) };
+            bool found = false;
+            if (available != null) foreach (var d in available) { l.Add(d); if (savedId != null && string.Equals(d.Id, savedId, StringComparison.OrdinalIgnoreCase)) found = true; }
+            if (!string.IsNullOrEmpty(savedId) && !found) l.Add(new AudioDevice(savedId, (string.IsNullOrEmpty(savedName) ? (speakers ? "Speakers" : "Microphone") : savedName) + " (not plugged in)"));
+            return l;
+        }
+        public static int IndexOf(List<AudioDevice> choices, string id)
+        {
+            if (string.IsNullOrEmpty(id)) return 0;
+            for (int i = 1; i < choices.Count; i++) if (string.Equals(choices[i].Id, id, StringComparison.OrdinalIgnoreCase)) return i;
+            return 0;
+        }
+        const int DEVICE_STATE_ACTIVE = 1;
+        static readonly Guid PKEY_Device_FriendlyName = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0");
+        [DllImport("ole32.dll")] static extern int PropVariantClear(IntPtr pv);
+        public static List<AudioDevice> ListWindows(bool speakers)
+        {
+            var o = new List<AudioDevice>();
+            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
+            try
+            {
+                IMMDeviceCollection col; MF.Check(en.EnumAudioEndpoints(speakers ? 0 : 1, DEVICE_STATE_ACTIVE, out col));   // eRender / eCapture
+                try
+                {
+                    int n; MF.Check(col.GetCount(out n));
+                    for (int i = 0; i < n; i++)
+                    {
+                        IMMDevice dev; if (col.Item(i, out dev) < 0 || dev == null) continue;
+                        try { string id; if (dev.GetId(out id) < 0 || string.IsNullOrEmpty(id)) continue; o.Add(new AudioDevice(id, FriendlyName(dev) ?? (speakers ? "Speakers " : "Microphone ") + (i + 1))); }
+                        finally { Marshal.ReleaseComObject(dev); }
+                    }
+                }
+                finally { Marshal.ReleaseComObject(col); }
+            }
+            finally { Marshal.ReleaseComObject(en); }
+            return o;
+        }
+        static string FriendlyName(IMMDevice dev)
+        {
+            IPropertyStore ps; if (dev.OpenPropertyStore(0, out ps) < 0 || ps == null) return null;   // STGM_READ
+            var pv = Marshal.AllocCoTaskMem(24);
+            try
+            {
+                for (int i = 0; i < 24; i++) Marshal.WriteByte(pv, i, 0);
+                var key = new PROPERTYKEY { fmtid = PKEY_Device_FriendlyName, pid = 14 };
+                if (ps.GetValue(ref key, pv) < 0) return null;
+                try { return Marshal.ReadInt16(pv) == 31 ? Marshal.PtrToStringUni(Marshal.ReadIntPtr(pv, 8)) : null; }   // VT_LPWSTR
+                finally { PropVariantClear(pv); }
+            }
+            finally { Marshal.FreeCoTaskMem(pv); Marshal.ReleaseComObject(ps); }
+        }
+    }
+
     // ================================================================ a WASAPI device (shared mode, polled)
     public class WasapiSource : IAudioSource
     {
-        readonly bool loopback; IAudioClient client; IAudioCaptureClient cap; AudioFormat fmt; Resampler rs; bool started;
+        readonly bool loopback; readonly string deviceId; IAudioClient client; IAudioCaptureClient cap; AudioFormat fmt; Resampler rs; bool started;
         public string Name { get { return loopback ? "system sound" : "microphone"; } }
-        public WasapiSource(bool systemSound) { loopback = systemSound; }
+        public string Fallback;   // 1.5: the picked device couldn't be opened, so the default was used (said on the card)
+        public WasapiSource(bool systemSound) : this(systemSound, null) { }
+        // deviceId null = Windows' default device (what 1.4 always used)
+        public WasapiSource(bool systemSound, string device) { loopback = systemSound; deviceId = string.IsNullOrEmpty(device) ? null : device; }
         const int CLSCTX_ALL = 23, AUDCLNT_STREAMFLAGS_LOOPBACK = 0x00020000, AUTOCONVERTPCM = unchecked((int)0x80000000), SRC_DEFAULT_QUALITY = 0x08000000;
         static readonly Guid IID_IAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), IID_IAudioCaptureClient = new Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
 
@@ -149,7 +249,17 @@ namespace HallowCapture
             var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
             try
             {
-                IMMDevice dev; MF.Check(en.GetDefaultAudioEndpoint(loopback ? 0 : 1, 0, out dev));   // eRender / eCapture, eConsole
+                IMMDevice dev = null;
+                if (deviceId != null)
+                {
+                    int state;
+                    if (en.GetDevice(deviceId, out dev) < 0 || dev == null || dev.GetState(out state) < 0 || state != 1)   // DEVICE_STATE_ACTIVE
+                    {
+                        if (dev != null) { Marshal.ReleaseComObject(dev); dev = null; }
+                        Fallback = "the picked " + (loopback ? "speakers" : "microphone") + " isn't connected - used the default";
+                    }
+                }
+                if (dev == null) MF.Check(en.GetDefaultAudioEndpoint(loopback ? 0 : 1, 0, out dev));   // eRender / eCapture, eConsole
                 try { object o; MF.Check(dev.Activate(IID_IAudioClient, CLSCTX_ALL, IntPtr.Zero, out o)); return (IAudioClient)o; }
                 finally { Marshal.ReleaseComObject(dev); }
             }
@@ -301,13 +411,31 @@ namespace HallowCapture
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IMMDeviceEnumerator
     {
-        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
         [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);   // 1.5
+    }
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int Item(int index, out IMMDevice device);
     }
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IMMDevice
     {
         [PreserveSig] int Activate([In, MarshalAs(UnmanagedType.LPStruct)] Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+        [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore store);   // 1.5: the device's name
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetState(out int state);
+    }
+    [StructLayout(LayoutKind.Sequential)] struct PROPERTYKEY { public Guid fmtid; public int pid; }
+    [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetAt(int index, out PROPERTYKEY key);
+        [PreserveSig] int GetValue(ref PROPERTYKEY key, IntPtr value);
     }
     [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IAudioClient

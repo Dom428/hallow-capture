@@ -60,6 +60,7 @@ namespace HallowCapture
                 var rc = new RecordingCard(@"C:\Users\you\Hallow Captures\2026-11\Recording 2026-11-28 10-20-03.mp4", desk.Grab(new PxRect(300, 120, 640, 360)), 12400, 3480000, "Saved to 2026-11\\Recording 2026-11-28 10-20-03.mp4");
                 Snap.Save(rc, Path.Combine(dir, "record-card-" + look + ".png"), CardSnapW, 0); rc.Close();
                 Snaps14(dir, look, desk);
+                Snaps15(dir, look, desk, c);
 
                 // 1.2: the card with Edit in Hallow Paint (Paint made to look installed - nothing is started), and the library
                 HallowPaint.ExeOverride = @"C:\Users\you\AppData\Local\Programs\Hallow Paint\HallowPaint.exe"; HallowPaint.Exists = p => true;
@@ -228,6 +229,43 @@ namespace HallowCapture
                 case "box": ed.Commit("box", new Point(480, 200), new Point(840, 300), null); ed.ShowPreview(new Point(90, 330), new Point(360, 380)); break;
                 case "label": d.Add(new Annot { Kind = "label", Color = EditorWindow.Colours[3], X1 = 560, Y1 = 120, Text = "Click Save first" }); d.Add(new Annot { Kind = "label", Color = EditorWindow.Colours[1], X1 = 560, Y1 = 230, Text = "2  Then Share" }); ed.StartText(new Point(170, 400), "Typing a label"); break;
             }
+        }
+
+        // ---- 1.5: the trim window's quick cut (snapped to made-up key frames every 2 s), Save as, the sound device pickers (made-up
+        // devices - Windows is never asked in --snap), one with a picked microphone that isn't plugged in, and a wide scrolling capture's card
+        static void Snaps15(string dir, string look, SyntheticScreen desk, Controller c)
+        {
+            var info = new VideoInfo { W = 1280, H = 720, DurationMs = 42400, Fps = 30, Sound = true, Ext = "mp4", Bytes = 9640000 };
+            var keys = new KeyFrameInfo { Duration = 42400 * QuickCut.Tick, Sound = true }; for (long k = 0; k < 42400; k += 2000) keys.Keys.Add(k * QuickCut.Tick);
+            Func<TrimHost> host = () => new TrimHost
+            {
+                Name = "Recording 2026-11-28 10-20-03.mp4", Info = info,
+                Frame = (ms, done) => done(desk.Grab(new PxRect(160, 90, 960, 540))),
+                Estimate = (job, done) => done(job.Quick ? "MP4  ·  quick cut  ·  about 8.2 MB" : job.Gif ? "GIF 640 × 360  ·  about 3.4 MB" : "MP4  ·  about 8.6 MB"),
+                Save = (job, p, done) => done(null, ""), Folder = f => null,
+                KeyFrames = done => done(keys), PickPath = job => null,
+            };
+            var tq = new TrimWindow(host()); tq.SetRange(3200, 41000); tq.Quick = true;
+            Snap.Save(tq, Path.Combine(dir, "trim-quick-" + look + ".png"), 820, 620); tq.Close();
+            var tqd = new TrimWindow(host()); tqd.SetRange(4000, 10000); tqd.Quick = true; tqd.Message = "Saved Recording 2026-11-28 10-20-03 (cut).mp4 (1.4 MB). Quick cut 0:04.0 – 0:10.0, exactly your part.";
+            Snap.Save(tqd, Path.Combine(dir, "trim-quick-saved-" + look + ".png"), 820, 620); tqd.Close();
+            var tqn = new TrimWindow(host()); tqn.SetRange(3200, 14800); tqn.Quick = true; tqn.FitTo(560);
+            Snap.Save(tqn, Path.Combine(dir, "trim-quick-narrow-" + look + ".png"), 560, 460); tqn.Close();
+
+            // the Screenshots page with sound on: the speakers picked, the picked microphone not plugged in
+            var s = c.S; s.RecordSystemSound = true; s.RecordMic = true;
+            var sp = AudioDevices.Made(true); s.RecordSpeakerId = sp[1].Id; s.RecordSpeakerName = sp[1].Name;
+            s.RecordMicId = "{0.0.1.00000000}.{made-up-gone}"; s.RecordMicName = "Microphone (USB Podcast Mic)";
+            var mw = new MainWindow(c); mw.Refresh(); mw.Page = "screenshots"; mw.FitTo(860);
+            Snap.Save(mw, Path.Combine(dir, "main-screenshots-sound-" + look + ".png"), 860, 0);
+            mw.FitTo(640); Snap.Save(mw, Path.Combine(dir, "main-narrow-screenshots-sound-" + look + ".png"), 640, 0);
+            mw.CloseForReal();
+            s.RecordSystemSound = false; s.RecordMic = false; s.RecordSpeakerId = s.RecordSpeakerName = s.RecordMicId = s.RecordMicName = null;
+
+            // a wide (horizontal) scrolling capture on its card
+            var page = new FakeScrollPage(300, 420, 1600, 40, 0) { Horizontal = true }; var ses = new ScrollSession(page) { SettleMs = 0 }; var wide = ses.Run();
+            var wc = new CaptureCard(wide, @"C:\Users\you\Hallow Captures\2026-12\Capture 2026-12-22 09-41-17.png", "Copied and saved to 2026-12\\Capture 2026-12-22 09-41-17.png");
+            Snap.Save(wc, Path.Combine(dir, "card-wide-" + look + ".png"), CardSnapW, 0); wc.Close();
         }
 
         // ---- 1.4: the wider cards, the recording bar with a length and sound, the scrolling capture's Stop bar, the trim window

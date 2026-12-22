@@ -142,7 +142,8 @@ namespace HallowCapture
             tile("Window", "Click a window to capture it whole", "Click a window to capture it whole", "window", false);
             tile("Screen", "The screen the pointer is on", "The screen the pointer is on", "screen", false);
             tile("All screens", "Every monitor in one picture", "Every monitor in one picture", "all", false);
-            tile("Scrolling", "Scrolls down by itself, one long picture", "Pick a window or the part that scrolls - it scrolls down by itself and stitches one long picture (Stop on its small bar, or Esc, ends it)", "scroll", false);
+            var right = c.S.ScrollDirection == "right";   // 1.5: or sideways (Screenshots page)
+            tile("Scrolling", right ? "Scrolls right by itself, one wide picture" : "Scrolls down by itself, one long picture", "Pick a window or the part that scrolls - it scrolls " + (right ? "right" : "down") + " by itself and stitches one " + (right ? "wide" : "long") + " picture (Stop on its small bar, or Esc, ends it). Which way: the Screenshots page.", "scroll", false);
             tile("Record", c.RecordSummary, "Record a region to " + c.RecordSummary + " - a Stop button shows while it records; never while a full-screen game runs", "record", false);
             tile("Delayed", "A region after " + c.S.Delay + " seconds", "Opens the region capture after " + c.S.Delay + " seconds - time to open a menu", "delayed", false);
             tile("Text (OCR)", "Drag over text to copy it", "Drag over text to copy it (Windows' own OCR)", "ocr", false);
@@ -249,6 +250,10 @@ namespace HallowCapture
             var dl = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = new[] { "3 seconds", "5 seconds", "10 seconds" }, SelectedIndex = s.Delay == 3 ? 0 : s.Delay == 10 ? 2 : 1 };
             dl.SelectionChanged += (o, e) => { s.Delay = dl.SelectedIndex == 0 ? 3 : dl.SelectedIndex == 2 ? 10 : 5; c.SettingsChanged(); };
             fo.Children.Add(Row("Delay", dl, null));
+            // 1.5: which way a scrolling capture scrolls
+            var sdir = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = new[] { "Down - long pages", "Right - wide sheets" }, SelectedIndex = s.ScrollDirection == "right" ? 1 : 0, ToolTip = "Right is for wide spreadsheets and timelines: it scrolls sideways and stitches one wide picture" };
+            sdir.SelectionChanged += (o, e) => { s.ScrollDirection = sdir.SelectedIndex == 1 ? "right" : "down"; c.SettingsChanged(); };
+            fo.Children.Add(Row("Scrolling", sdir, "Which way a scrolling capture scrolls by itself: down for long pages, right for wide spreadsheets and timelines (a sticky first column is kept once)."));
             var rf = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = new[] { "MP4 video", "GIF animation" }, SelectedIndex = s.RecordFormat == "gif" ? 1 : 0 };
             rf.SelectionChanged += (o, e) => { s.RecordFormat = rf.SelectedIndex == 1 ? "gif" : "mp4"; c.SettingsChanged(); };
             fo.Children.Add(Row("Recordings", rf, "Saved next to your captures. MP4 is made by Windows' built-in video encoder (GIF if this PC doesn't have it). Trim a recording or make a GIF of it from its card or the library."));
@@ -257,9 +262,13 @@ namespace HallowCapture
             len.SelectionChanged += (o, e) => { s.RecordLimit = CaptureSettings.RecordLimits[Math.Max(0, len.SelectedIndex)]; c.SettingsChanged(); };
             fo.Children.Add(Row("Length", len, "It stops by itself at this length - or any time with Stop on the small bar under the region (or the record key). No limit runs until you stop it."));
             var snd = new StackPanel();
-            snd.Children.Add(Ui.Switch("System sound - what the PC plays", s.RecordSystemSound, v => { s.RecordSystemSound = v; c.SettingsChanged(); }));
-            snd.Children.Add(Ui.Switch("Microphone", s.RecordMic, v => { s.RecordMic = v; c.SettingsChanged(); }));
-            fo.Children.Add(Row("Sound", snd, "MP4 only (GIF has no sound). Uses your default speakers and microphone through Windows itself - nothing is installed, and it's off unless you turn it on."));
+            // 1.5: which speakers / microphone - Windows' default unless one is picked (remembered by the device's id)
+            ComboBox spk = null, mic = null;
+            snd.Children.Add(Ui.Switch("System sound - what the PC plays", s.RecordSystemSound, v => { s.RecordSystemSound = v; c.SettingsChanged(); if (spk != null) spk.IsEnabled = v; }));
+            spk = DevicePicker(true); spk.IsEnabled = s.RecordSystemSound; snd.Children.Add(spk);
+            snd.Children.Add(Ui.Switch("Microphone", s.RecordMic, v => { s.RecordMic = v; c.SettingsChanged(); if (mic != null) mic.IsEnabled = v; }));
+            mic = DevicePicker(false); mic.IsEnabled = s.RecordMic; snd.Children.Add(mic);
+            fo.Children.Add(Row("Sound", snd, "MP4 only (GIF has no sound). Through Windows itself - nothing is installed, and it's off unless you turn it on. A picked device that isn't plugged in when you record is replaced by Windows' default (the card says so)."));
             // 1.2: Copy for Discord and the library's text search
             var dlim = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = Discord.Limits.Select(n => n + " MB" + (n == 10 ? " (free)" : n == 50 ? " (Nitro Basic)" : "")).ToList(), SelectedIndex = Math.Max(0, Array.IndexOf(Discord.Limits, s.DiscordLimitMb)) };
             dlim.SelectionChanged += (o, e) => { s.DiscordLimitMb = Discord.Limits[Math.Max(0, dlim.SelectedIndex)]; c.SettingsChanged(); };
@@ -270,6 +279,34 @@ namespace HallowCapture
             lib.Children.Add(Ui.Label("LIBRARY"));
             lib.Children.Add(Ui.Switch("Library text search - read the words in my pictures with Windows' OCR so I can search them (on this PC only, stored encrypted; off deletes it)", s.OcrSearch, v => c.SetOcrSearch(v)));
             yield return Ui.Card(lib);
+        }
+
+        // 1.5: the speakers / microphone picker - Windows' default first, then every active device; the list is read again when it opens
+        public ComboBox DevicePicker(bool speakers)
+        {
+            var s = c.S;
+            var box = new ComboBox { Style = Ui.St("Combo"), Width = 320, Margin = new Thickness(52, 0, 0, 8), ToolTip = (speakers ? "Which speakers' sound is recorded" : "Which microphone is recorded") + " - one that isn't plugged in when you record is replaced by Windows' default" };
+            bool filling = false;
+            Action fill = () =>
+            {
+                filling = true;
+                var choices = AudioDevices.Choices(AudioDevices.List(speakers), speakers ? s.RecordSpeakerId : s.RecordMicId, speakers ? s.RecordSpeakerName : s.RecordMicName, speakers);
+                box.ItemsSource = choices; box.SelectedIndex = AudioDevices.IndexOf(choices, speakers ? s.RecordSpeakerId : s.RecordMicId);
+                filling = false;
+            };
+            fill();
+            box.DropDownOpened += (o, e) => fill();   // plugged in since the page was built
+            box.SelectionChanged += (o, e) =>
+            {
+                if (filling) return;
+                var d = box.SelectedItem as AudioDevice; if (d == null) return;
+                var oldId = speakers ? s.RecordSpeakerId : s.RecordMicId;
+                if (d.Id != null && string.Equals(d.Id, oldId, StringComparison.OrdinalIgnoreCase)) return;   // the same one (or the "not connected" entry)
+                if (speakers) { s.RecordSpeakerId = d.Id; s.RecordSpeakerName = d.Id == null ? null : d.Name; }
+                else { s.RecordMicId = d.Id; s.RecordMicName = d.Id == null ? null : d.Name; }
+                c.SettingsChanged();
+            };
+            return box;
         }
 
         // ================================================================ Hotkeys
@@ -408,7 +445,7 @@ namespace HallowCapture
         {
             return new[] {
                 "Screenshots and recordings: Windows' own screen capture (GDI), with the mouse pointer drawn in.",
-                "MP4 recordings, trim and Copy for Discord: Windows' Media Foundation (H.264 video, AAC sound). Sound comes from your default speakers and microphone through Windows' audio (WASAPI).",
+                "MP4 recordings, trim and Copy for Discord: Windows' Media Foundation (H.264 video, AAC sound). Sound comes from the speakers and microphone you pick (Windows' default unless you choose one) through Windows' audio (WASAPI). Trim's quick cut copies the video and sound as they are, without re-encoding.",
                 "GIF recordings and GIF export: Hallow Capture's own GIF encoder. Pictures: Windows' imaging (PNG, JPG, and WebP when the PC has it).",
                 "Copy text (OCR) and library text search: Windows' own text recognition (Windows.Media.Ocr)" + (ocrLanguage != null ? ", " + ocrLanguage : noOcrLanguage ? " - no OCR language is installed" : "") + ".",
                 "Clipboard history and the text search index: encrypted for your Windows account with Windows' DPAPI.",

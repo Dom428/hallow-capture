@@ -1,9 +1,18 @@
-HALLOW CAPTURE 1.4.2 - screenshots, screen recordings and a private clipboard history for Windows 11
+HALLOW CAPTURE 1.5 - screenshots, screen recordings and a private clipboard history for Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+NEW IN 1.5
+- Trim: a quick cut without re-encoding (MP4) - the video and sound are copied as they are, so it's quick and nothing is lost.
+  It can only cut at key frames (every 2 s in Hallow Capture's recordings), so it snaps to the ones around your part and
+  tells you before you save. Save as lets you pick where the part goes; the original recording is never overwritten.
+- Recording: pick which speakers and which microphone are recorded (the Screenshots page). Windows' default stays the default;
+  if a picked device isn't plugged in, the default is used and the card says so.
+- Scrolling capture can scroll right too, for wide spreadsheets and timelines (Screenshots page > Scrolling: Right).
+- Nothing is ever uploaded - everything stays on this PC.
 
 NEW IN 1.4.2
 - Update prompts show the full version number (e.g. v1.4.1).

@@ -3,6 +3,34 @@
 A better screenshot tool and a private clipboard history for Windows 11 - part of the Hallow family. One small exe
 (.NET Framework 4.8, built with the C# compiler that ships with Windows), runs in the tray or in Hallow Hub's one Hallow icon.
 
+## What's new in 1.5
+
+- **Trim: quick cut, without re-encoding** - a **Quick cut - no re-encoding** switch in the Trim / GIF window (MP4 recordings).
+  The H.264 pictures and the AAC sound between the key frames are copied straight across - Media Foundation's Source Reader
+  hands over the compressed samples (nothing is decoded) and the Sink Writer puts them in a new `.mp4` (nothing is encoded) - so
+  it takes a moment even for long recordings and loses nothing. A cut can only start on a key frame (Hallow Capture's
+  recordings have one every 2 s), so the part is **snapped outwards** to the key frames around it, and the window **says so
+  before you save** ("Quick cut keeps 0:02.0 – 0:06.0 - snapped to the key frames around your part"); the saved message says it
+  again. The key frames are read (not decoded) the first time you switch it on. The new file is `... (cut).mp4` next to the
+  recording; switching it off is the 1.4 trim (re-encoded, cut to the frame).
+- **Save as** in the Trim / GIF window - pick where the part goes and its name (video, quick cut or GIF). **The original is never
+  overwritten**: picking the recording itself is refused, and a different file you chose to replace is only replaced once the
+  new one is complete (a failed or stopped save leaves it as it was).
+- **Recording: pick the sound devices** - under **System sound** and **Microphone** on the Screenshots page, a picker lists your
+  speakers / microphones (Windows' own list of active devices, `IMMDeviceEnumerator`); **Windows' default** stays first and is
+  what's used until you pick another - so nothing changes unless you do. The choice is remembered by the device's id (its name
+  only to tell you which one is missing). A picked device that isn't plugged in when you record is replaced by Windows'
+  default and the recording card says so ("USB Podcast Mic isn't connected - used the default microphone"); in the picker it shows
+  as "(not plugged in)". The list is read again each time you open it.
+- **Scrolling capture: horizontal** - **Scrolling: Down / Right** on the Screenshots page. Right is for wide spreadsheets and
+  timelines: it sends sideways scrolling (`WM_MOUSEHWHEEL`, then `WM_HSCROLL` line right, then real sideways wheel input) and
+  the stitcher works in **columns** - each view is turned on its side and stitched like a tall page, so a sticky first column is
+  kept once, the horizontal scroll bar along the bottom is left out of the matching, and the same 20 000 px limit applies (to the
+  width). The card shows a wide capture sideways (the wheel scrolls it). The pipe takes `capture scroll right` / `capture scroll
+  down` (plain `capture scroll` follows the setting).
+- Same everything else: every 1.4 setting, key, pipe command, menu id and status.json field is unchanged; 1.4 settings files
+  load with the default devices and scrolling down.
+
 ## What's new in 1.4.2
 
 - Update prompts show the full version number (e.g. v1.4.1).
@@ -219,7 +247,7 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
 | `ping` | `ok {"app":"Capture","version":"1.2","look":"dark"}` |
 | `status` | `ok <status.json>` |
 | `open` / `open history` / `open library` | `ok` (the window / the clipboard popup / the capture library) |
-| `capture region\|window\|screen\|all\|scroll\|record [delay <0-30>]` | `ok {"mode":"screen","saved":true,"name":"Capture ....png"}` for screen / all, `ok {"mode":"region","started":true}` when the overlay opens on the PC |
+| `capture region\|window\|screen\|all\|scroll [right\|down]\|record [delay <0-30>]` (1.5: `scroll right` / `scroll down`; plain `scroll` follows the setting) | `ok {"mode":"screen","saved":true,"name":"Capture ....png"}` for screen / all, `ok {"mode":"region","started":true}` when the overlay opens on the PC |
 | `record` / `record stop` / `record status` | `ok {"started":true}` (opens the region picker), `ok {"saved":true,"name":"Recording ....mp4"}` (waits for the file, name only), `ok {"recording":false}` |
 | `pause [on\|off]` | `ok {"paused":true}` |
 | `menu` / `invoke <id>` | Hallow Hub's one tray icon, same format as Mixer / Clips (`id`, `label`, `checked`, `enabled`, `"-"` separators). Ids: region, window, screen, delayed, scroll, record, ocr, color, library, history, pause, folder, settings |
@@ -275,12 +303,15 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
   Elevated (admin) windows don't take input from a normal app. Pages that change while scrolling (animations, videos, lazy-loading
   that shifts content, "sticky" bars that appear only after scrolling starts) can stitch badly or stop early ("the views no longer
   overlapped" - everything up to there is kept). Pages made of identical repeating rows can, rarely, stitch at the wrong place.
-  It scrolls the window down and leaves it there. Long pictures stop at 20 000 px.
+  It scrolls the window down (or right, 1.5) and leaves it there. Long pictures stop at 20 000 px (wide ones at 20 000 px wide).
+  **Horizontal (1.5)** depends even more on the app: many apps ignore sideways wheel messages, and some only scroll sideways with
+  Shift + wheel (which isn't sent) - then it falls back to real sideways wheel input, which not every app takes either. A sticky
+  column on the right edge is kept once at the end, like a footer. The column stitching was tested on made-up pictures only.
 - **Recording**: 30 s / 1 min / 5 min / no limit, MP4 at up to 30 fps / GIF at 15 fps; big regions on a busy PC
   skip frames. GIF has 256 colours per frame, so photos and gradients band - use MP4 for those. Exclusive full-screen games are
   never recorded (use Hallow Clips). DRM-protected video shows black, like in any screenshot.
-- **Sound (1.4)** records the **default** speakers / microphone at the time the recording starts (switching devices mid-way
-  isn't followed); with more than two speaker channels only front left / right are kept. It was built and tested with a
+- **Sound (1.4)** records the **default** speakers / microphone at the time the recording starts - or, 1.5, the ones you
+  picked (switching devices mid-way isn't followed); with more than two speaker channels only front left / right are kept. It was built and tested with a
   made-up tone through the same mixer, AAC encoder and file (tests never open a real device), so the real-device part (WASAPI
   loopback and microphone) is **not verified on real hardware here** - if a device won't open, the recording carries on
   without it and the card says which. Apps that protect their audio (some DRM players) give silence in loopback.
@@ -288,6 +319,12 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
   parts and the picture isn't bit-for-bit the original. Cuts land on frames (1/30 s for MP4); the trim window's picture for a
   position is the nearest frame. The GIF size is an estimate (within a rough ±40 % on busy content - short parts are exact).
   Recordings made before 1.4 have fewer key frames, so moving around in long ones is slower.
+- **Quick cut (1.5)** can only cut at key frames, so it usually keeps a little more than you picked (up to 2 s each side for
+  Hallow Capture's own recordings; recordings from other apps may have key frames much further apart - the window shows exactly
+  what it keeps). It works on MP4s with H.264 / AAC as Media Foundation reads them; the sound's first few milliseconds can be cut
+  to the nearest AAC frame. Tested on MP4s generated by the tests (with and without sound), not on other apps' files.
+- **Sound device picker (1.5)**: the list and the device ids come from Windows; the tests use made-up device lists and never
+  ask Windows or open a device, so picking a real device is **not verified on real hardware here**.
 - **Quick redact** only finds what Windows' OCR can read (small, stylised or low-contrast text may be missed) - check the preview
   and use Blur / Pixelate for anything else. It's tuned for e-mail addresses, phone numbers and 6+ digit numbers; names and
   street addresses aren't detected.
@@ -321,6 +358,9 @@ never save a picture of the real screen (a made-up desktop and an off-screen tes
 read back with WPF's GIF decoder and Media Foundation's Source Reader; test-mode recordings film the made-up screen), and delete
 every file they write. 1.2: the library is tested on generated pictures and videos in the test folder, "Delete" goes to a fake bin
 (`<testdir>\recycled`) in test mode - never the real Recycle Bin - and Hallow Paint is never started (a made-up exe path stands in).
+1.5: the quick cut runs on MP4s generated in the test folder (checked byte for byte against the recording's key frame, the
+recording's checksum unchanged), the device picker on made-up device lists (Windows' list is never read in tests or `--snap`),
+and the column stitcher on made-up wide pictures and a made-up page turned on its side.
 1.4: sound is tested with a made-up tone source (`ToneSource`) through the real mixer, AAC encoder and MP4 - no audio device is
 ever opened (test-mode recordings with sound use the tone too); trim, GIF export and the estimate run on generated MP4 / GIF files
 in the test folder; the trim window, the Stop bars and the cards are built with made-up hosts and never shown.

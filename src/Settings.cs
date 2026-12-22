@@ -48,6 +48,13 @@ namespace HallowCapture
         [DataMember] public int RecordLimit = 60;       // seconds: 30 | 60 | 300, 0 = no limit (stop with Stop or the record key)
         [DataMember] public bool RecordSystemSound;     // MP4 only: what the PC plays (WASAPI loopback of the default speakers)
         [DataMember] public bool RecordMic;             // MP4 only: the default microphone, mixed in
+        // ---- 1.5: which sound devices (null = Windows' default, what 1.4 used), remembered by the device's id - its name is kept only
+        // to say which one is missing; a device that's gone falls back to the default. And which way a scrolling capture scrolls.
+        [DataMember] public string RecordSpeakerId;     // the speakers whose sound is recorded (WASAPI loopback)
+        [DataMember] public string RecordSpeakerName;
+        [DataMember] public string RecordMicId;         // the microphone
+        [DataMember] public string RecordMicName;
+        [DataMember] public string ScrollDirection = "down";   // down | right (wide spreadsheets, timelines)
         // ---- hotkeys: "" = none, null = the default for this PC (see Hotkeys.Defaults)
         [DataMember] public Dictionary<string, string> Keys;
         // ---- clipboard history
@@ -66,7 +73,7 @@ namespace HallowCapture
         [DataMember] public string CountDay;            // captures today (a count only)
         [DataMember] public int CountToday;
 
-        [OnDeserializing] void Defaults(StreamingContext c) { AutoCopy = true; AutoSave = true; ShowCard = true; Format = "png"; RecordFormat = "mp4"; JpgQuality = 90; Delay = 5; DiscordLimitMb = 10; RecordLimit = 60; HistoryOn = true; MaxItems = 200; MaxDays = 30; ForgetSecrets = true; UseHallowIcon = true; UseHallowAccent = true; Look = HallowCapture.Look.Follow; }
+        [OnDeserializing] void Defaults(StreamingContext c) { AutoCopy = true; AutoSave = true; ShowCard = true; Format = "png"; RecordFormat = "mp4"; JpgQuality = 90; Delay = 5; DiscordLimitMb = 10; RecordLimit = 60; ScrollDirection = "down"; HistoryOn = true; MaxItems = 200; MaxDays = 30; ForgetSecrets = true; UseHallowIcon = true; UseHallowAccent = true; Look = HallowCapture.Look.Follow; }
 
         public static readonly int[] RecordLimits = { 30, 60, 300, 0 };
         public static string LimitText(int sec) { return sec <= 0 ? "no limit" : sec < 60 ? sec + " s" : sec / 60 + " min"; }
@@ -83,6 +90,9 @@ namespace HallowCapture
             if (Delay != 3 && Delay != 10) Delay = 5;
             if (!Discord.Limits.Contains(DiscordLimitMb)) DiscordLimitMb = 10;
             if (!RecordLimits.Contains(RecordLimit)) RecordLimit = 60;
+            if (ScrollDirection != "right") ScrollDirection = "down";
+            if (string.IsNullOrWhiteSpace(RecordSpeakerId)) { RecordSpeakerId = null; RecordSpeakerName = null; }
+            if (string.IsNullOrWhiteSpace(RecordMicId)) { RecordMicId = null; RecordMicName = null; }
             if (MaxItems < 10) MaxItems = 10; if (MaxItems > 2000) MaxItems = 2000;
             if (MaxDays < 1) MaxDays = 1; if (MaxDays > 365) MaxDays = 365;
             Look = HallowCapture.Look.Normalize(Look);
