@@ -45,6 +45,7 @@ namespace HallowCapture
         readonly TextBlock message = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap };
         readonly StackPanel actions = new StackPanel { Orientation = Orientation.Horizontal };
         CheckBox ocrSwitch;
+        RadioButton otherChip;
         string kind = "all";   // all | pictures | recordings
         LibItem selected; Border selectedTile;
         readonly Dictionary<LibItem, Border> tileOf = new Dictionary<LibItem, Border>();
@@ -78,11 +79,12 @@ namespace HallowCapture
             var tt = (TextBlock)((StackPanel)title).Children[1]; tt.FontWeight = FontWeights.SemiBold; tt.Foreground = Ui.Res("Text");
             title.VerticalAlignment = VerticalAlignment.Center; title.Margin = new Thickness(0, 0, 18, 0); DockPanel.SetDock(title, Dock.Left); head.Children.Add(title);
             var chips = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-            foreach (var k in new[] { "all", "pictures", "recordings" })
+            foreach (var k in new[] { "all", "pictures", "recordings", "other" })
             {
-                var kk = k; var rb = new RadioButton { Content = k == "all" ? "All" : k == "pictures" ? "Pictures" : "Recordings", Style = Ui.St("Pill"), GroupName = "kind", IsChecked = k == kind, Margin = new Thickness(0, 0, 6, 0) };
+                var kk = k; var rb = new RadioButton { Content = k == "all" ? "All" : k == "pictures" ? "Pictures" : k == "recordings" ? "Recordings" : "Other folders", ToolTip = k == "other" ? "Only the other folders you added in Settings (shown read only)" : null, Style = Ui.St("Pill"), GroupName = "kind", IsChecked = k == kind, Margin = new Thickness(0, 0, 6, 0) };
                 rb.Checked += (s, e) => { if (kind != kk) { kind = kk; Fill(); } }; chips.Children.Add(rb); chipOf[k] = rb;
             }
+            otherChip = chipOf["other"]; otherChip.Visibility = Visibility.Collapsed;   // 1.6: only when other folders are shown
             DockPanel.SetDock(chips, Dock.Right); head.Children.Add(chips);
             var sg = new Grid();
             search.Style = Ui.St("Search"); sg.Children.Add(search);
@@ -151,6 +153,7 @@ namespace HallowCapture
             var keep = CurrentMonth;
             all = h.Items != null ? h.Items() : new List<LibItem>();
             months = Library.Months(all);
+            if (otherChip != null) { bool any = all.Any(i => i.ReadOnly); otherChip.Visibility = any ? Visibility.Visible : Visibility.Collapsed; if (!any && kind == "other") { kind = "all"; chipOf["all"].IsChecked = true; } }
             monthList.Items.Clear();
             foreach (var m in months)
             {
@@ -181,7 +184,7 @@ namespace HallowCapture
             var q = search.Text.Trim();
             bool ocr = h.OcrOn != null && h.OcrOn();
             IEnumerable<LibItem> pool = q.Length > 0 ? all : (CurrentMonth == null ? new List<LibItem>() : CurrentMonth.Items);
-            pool = pool.Where(i => kind == "all" || (kind == "pictures" ? i.Picture : i.Video));
+            pool = pool.Where(i => kind == "all" || (kind == "other" ? i.ReadOnly : kind == "pictures" ? i.Picture : i.Video));
             var found = Library.Search(pool, q, ocr ? h.OcrText : null);
             Shown = found;
             if (found.Count == 0)
@@ -221,6 +224,13 @@ namespace HallowCapture
                 var bt = Icons.WithText("video", it.Ext.ToUpperInvariant(), 10.5, Brushes.White); ((TextBlock)((StackPanel)bt).Children[1]).Foreground = Brushes.White; badge.Child = bt;
                 g.Children.Add(badge);
             }
+            if (it.ReadOnly)
+            {
+                // 1.6: from another folder (shown read only) - its name on the picture
+                var ob = new Border { Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x16, 0x12, 0x1C)), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 2, 6, 3), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6), MaxWidth = 150, ToolTip = "In " + it.Origin + " - shown read only" };
+                var ot = Icons.WithText("folder-open", it.Origin, 10.5, Brushes.White); var otb = (TextBlock)((StackPanel)ot).Children[1]; otb.Foreground = Brushes.White; otb.TextTrimming = TextTrimming.CharacterEllipsis; ob.Child = ot;
+                g.Children.Add(ob);
+            }
             var sp = new StackPanel();
             sp.Children.Add(new Border { CornerRadius = new CornerRadius(8), Child = g, ClipToBounds = true });
             sp.Children.Add(new TextBlock { Text = it.Time.ToString("d MMM  HH:mm", System.Globalization.CultureInfo.InvariantCulture) + "  ·  " + Library.Size(it.Bytes), FontSize = 11.5, Margin = new Thickness(2, 6, 2, 0), Foreground = Ui.Res("Text") });
@@ -259,7 +269,8 @@ namespace HallowCapture
             actions.Children.Clear();
             if (selected == null) { selName.Text = "Pick a capture"; selInfo.Text = "Double-click opens it."; return; }
             selName.Text = selected.Name;
-            selInfo.Text = (selected.Video ? "Recording" : "Picture") + "  ·  " + Library.Size(selected.Bytes) + "  ·  " + selected.Time.ToString("ddd d MMM yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            selInfo.Text = (selected.Video ? "Recording" : "Picture") + "  ·  " + Library.Size(selected.Bytes) + "  ·  " + selected.Time.ToString("ddd d MMM yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+                + (selected.ReadOnly ? "  ·  in " + selected.Origin + " (read only)" : "");   // 1.6
             var it = selected;
             Add("Open", it.Video ? "Play it" : "Open it in your picture viewer", () => Run(h.Open, it));
             Add("Copy", it.Video ? "Put the file on the clipboard" : "Copy the picture", () => Run(h.Copy, it));
@@ -268,9 +279,10 @@ namespace HallowCapture
                 if (h.Discord == null) return; message.Text = "Making a copy for Discord...";
                 h.Discord(it, msg => Dispatcher.BeginInvoke(new Action(() => { if (selected == it) message.Text = msg; })));
             });
-            if (!it.Video && HallowPaint.CanEdit(it.Path) && h.PaintAvailable != null && h.PaintAvailable()) Add("Edit in Hallow Paint", "Open it in Hallow Paint", () => Run(h.Paint, it));
-            if (it.Video && h.Trim != null) Add("Trim / GIF", "Keep only a part, or make a GIF of it (frame rate, width, size estimate)", () => Run(h.Trim, it));   // 1.4
+            if (!it.ReadOnly && !it.Video && HallowPaint.CanEdit(it.Path) && h.PaintAvailable != null && h.PaintAvailable()) Add("Edit in Hallow Paint", "Open it in Hallow Paint", () => Run(h.Paint, it));
+            if (!it.ReadOnly && it.Video && h.Trim != null) Add("Trim / GIF", "Keep only a part, or make a GIF of it (frame rate, width, size estimate)", () => Run(h.Trim, it));   // 1.4
             Add("Show in folder", "Show the file in File Explorer", () => Run(h.Folder, it));
+            if (it.ReadOnly) return;   // 1.6: the other folders are only shown - nothing there is changed or deleted
             Add("Delete", "Move the file to the Recycle Bin", () =>
             {
                 if (h.Delete == null) return;
@@ -293,7 +305,7 @@ namespace HallowCapture
         {
             if (e.Key == Key.Escape) { if (search.Text.Length > 0) { search.Text = ""; Fill(); } else Close(); e.Handled = true; }
             else if (e.Key == Key.F && (Keyboard.Modifiers & ModifierKeys.Control) != 0) { search.Focus(); e.Handled = true; }
-            else if (e.Key == Key.Delete && selected != null && !(Keyboard.FocusedElement is TextBox)) { var b = actions.Children.OfType<Button>().LastOrDefault(); if (b != null) b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); e.Handled = true; }
+            else if (e.Key == Key.Delete && selected != null && !selected.ReadOnly && !(Keyboard.FocusedElement is TextBox)) { var b = actions.Children.OfType<Button>().LastOrDefault(); if (b != null) b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); e.Handled = true; }
             else if (e.Key == Key.Enter && selected != null && !(Keyboard.FocusedElement is TextBox)) { Run(h.Open, selected); e.Handled = true; }
         }
         public void SetMessage(string m) { message.Text = m; }

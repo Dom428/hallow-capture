@@ -40,6 +40,7 @@ namespace HallowCapture.Tests
                 New14();   // tests\CaptureTests14.cs
                 New141();   // tests\CaptureTests141.cs
                 New15();   // tests\CaptureTests15.cs
+                New16();   // tests\CaptureTests16.cs
                 Pipe();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
@@ -402,7 +403,7 @@ namespace HallowCapture.Tests
         {
             foreach (var f in made.Distinct()) try { if (File.Exists(f)) File.Delete(f); } catch { }
             Cleanup12();
-            foreach (var sub in new[] { "store1", "store2", "store3", "store4", "store5", "store6", "store7", "hist", "history" })
+            foreach (var sub in new[] { "store1", "store2", "store3", "store4", "store5", "store6", "store7", "hist", "hist16", "history" })
             {
                 var d = Path.Combine(Dir, sub); if (!Directory.Exists(d)) continue;
                 foreach (var f in Directory.GetFiles(d, "*.bin").Concat(Directory.GetFiles(d, "*.tmp"))) try { File.Delete(f); } catch { }

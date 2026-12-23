@@ -253,7 +253,10 @@ namespace HallowCapture
             // 1.5: which way a scrolling capture scrolls
             var sdir = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = new[] { "Down - long pages", "Right - wide sheets" }, SelectedIndex = s.ScrollDirection == "right" ? 1 : 0, ToolTip = "Right is for wide spreadsheets and timelines: it scrolls sideways and stitches one wide picture" };
             sdir.SelectionChanged += (o, e) => { s.ScrollDirection = sdir.SelectedIndex == 1 ? "right" : "down"; c.SettingsChanged(); };
-            fo.Children.Add(Row("Scrolling", sdir, "Which way a scrolling capture scrolls by itself: down for long pages, right for wide spreadsheets and timelines (a sticky first column is kept once)."));
+            // 1.6: and back again afterwards
+            var sback = new StackPanel(); sback.Children.Add(sdir);
+            var sb = Ui.Switch("Scroll back to where it was afterwards", s.ScrollBack, v => { s.ScrollBack = v; c.SettingsChanged(); }); sb.Margin = new Thickness(0, 8, 0, 0); sback.Children.Add(sb);
+            fo.Children.Add(Row("Scrolling", sback, "Which way a scrolling capture scrolls by itself: down for long pages, right for wide spreadsheets and timelines (a sticky first column is kept once). Afterwards it scrolls the page back the same way, so you're where you were."));
             var rf = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = new[] { "MP4 video", "GIF animation" }, SelectedIndex = s.RecordFormat == "gif" ? 1 : 0 };
             rf.SelectionChanged += (o, e) => { s.RecordFormat = rf.SelectedIndex == 1 ? "gif" : "mp4"; c.SettingsChanged(); };
             fo.Children.Add(Row("Recordings", rf, "Saved next to your captures. MP4 is made by Windows' built-in video encoder (GIF if this PC doesn't have it). Trim a recording or make a GIF of it from its card or the library."));
@@ -278,7 +281,66 @@ namespace HallowCapture
             var lib = new StackPanel();
             lib.Children.Add(Ui.Label("LIBRARY"));
             lib.Children.Add(Ui.Switch("Library text search - read the words in my pictures with Windows' OCR so I can search them (on this PC only, stored encrypted; off deletes it)", s.OcrSearch, v => c.SetOcrSearch(v)));
+            lib.Children.Add(OtherFolders());   // 1.6
             yield return Ui.Card(lib);
+        }
+
+        // 1.6: other folders the library shows, read only - an old save folder, Pictures\Screenshots. Added with Windows' folder picker
+        // (never in --snap or test mode), removed with x; nothing in them is ever changed.
+        StackPanel otherList; Action fillOther;
+        public Func<string> PickFolder;   // tests: the folder "picked" (null = cancelled)
+        FrameworkElement OtherFolders()
+        {
+            var s = c.S; var sp = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+            sp.Children.Add(new TextBlock { Text = "Also show these folders (read only)", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+            otherList = new StackPanel(); sp.Children.Add(otherList);
+            var row = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            var add = Ui.Ghost("Add folder...", "Pick a folder for the library to show as well (read only)", () =>
+            {
+                string f = null;
+                if (PickFolder != null) f = PickFolder();
+                else if (!Snap.On && !Paths.TestMode)
+                    using (var d = new System.Windows.Forms.FolderBrowserDialog { Description = "A folder for the library to show as well - read only: Hallow Capture never changes or deletes anything in it.", ShowNewFolderButton = false })
+                        if (d.ShowDialog() == System.Windows.Forms.DialogResult.OK) f = d.SelectedPath;
+                if (f != null) AddOther(f);
+            });
+            row.Children.Add(add);
+            var shots = Snap.On ? @"C:\Users\you\Pictures\Screenshots" : Library.ScreenshotsFolder;
+            var quick = Ui.Ghost("Add Pictures\\Screenshots", "Windows' own screenshots folder (Win+PrtSc, Snipping Tool)", () => AddOther(shots)); quick.Margin = new Thickness(6, 0, 0, 0);
+            row.Children.Add(quick);
+            sp.Children.Add(row);
+            var note = Ui.Small(""); note.Margin = new Thickness(0, 6, 0, 0); sp.Children.Add(note);
+            fillOther = () =>
+            {
+                otherList.Children.Clear();
+                var list = s.LibraryFolders ?? new List<string>();
+                foreach (var f in list)
+                {
+                    var ff = f; var r = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+                    var x = Ui.GhostIcon("Remove", "Stop showing " + ff + " in the library (nothing in it is touched)", () => { s.LibraryFolders.Remove(ff); c.SettingsChanged(); fillOther(); });
+                    x.Content = Icons.Make("xmark", 11, Ui.Res("Muted")); DockPanel.SetDock(x, Dock.Right); r.Children.Add(x);
+                    var gone = !Snap.On && !Directory.Exists(ff);
+                    var t = Icons.WithText("folder-open", ff + (gone ? "  (not there right now)" : ""), 12.5, Ui.Res("Muted"));
+                    var tb = (TextBlock)((StackPanel)t).Children[1]; tb.Foreground = gone ? Ui.Res("Muted") : Ui.Res("Text"); tb.TextTrimming = TextTrimming.CharacterEllipsis; t.VerticalAlignment = VerticalAlignment.Center;
+                    r.Children.Add(t); otherList.Children.Add(r);
+                }
+                if (list.Count == 0) otherList.Children.Add(Ui.Small("None yet - only your captures folder is shown."));
+                bool hasShots = list.Any(x => string.Equals(x.TrimEnd('\\'), shots.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+                quick.Visibility = hasShots || (!Snap.On && !Directory.Exists(shots)) ? Visibility.Collapsed : Visibility.Visible;
+                add.IsEnabled = list.Count < Library.MaxFolders;
+                note.Text = "Shown in the library next to your captures, with \"Other folders\" to see only them. Open, Copy, Copy for Discord and Show in folder work there; nothing is edited, trimmed or deleted. Text search reads only your captures folder.";
+            };
+            fillOther();
+            return sp;
+        }
+        public string AddOther(string folder)
+        {
+            var s = c.S; var before = (s.LibraryFolders ?? new List<string>()).Count;
+            var next = new List<string>(s.LibraryFolders ?? new List<string>()); next.Add(folder);
+            s.LibraryFolders = Library.CleanFolders(next, s.SaveFolderRoot);
+            c.SettingsChanged(); if (fillOther != null) fillOther();
+            if (s.LibraryFolders.Count > before) return null;
+            return Library.Inside(folder, s.SaveFolderRoot) ? "That's in your captures folder - it's shown already." : "That folder is in the list already (or the list is full).";
         }
 
         // 1.5: the speakers / microphone picker - Windows' default first, then every active device; the list is read again when it opens
@@ -380,6 +442,7 @@ namespace HallowCapture
             sp.Children.Add(Ui.Switch("Pause history - nothing new is kept until you turn this off", s.HistoryPaused, v => c.SetPaused(v)));
             sp.Children.Add(Ui.Switch("Forget items that look like passwords or codes after 1 minute", s.ForgetSecrets, v => { s.ForgetSecrets = v; c.SettingsChanged(); }));
             yield return Ui.Card(sp);
+            yield return ExcludeCard();   // 1.6
 
             var k = new StackPanel();
             k.Children.Add(Ui.Label("HOW MUCH TO KEEP"));
@@ -404,9 +467,70 @@ namespace HallowCapture
             ((TextBlock)((StackPanel)pt).Children[1]).FontWeight = FontWeights.SemiBold; ((TextBlock)((StackPanel)pt).Children[1]).Foreground = Ui.Res("Text");
             ps.Children.Add(pt);
             ps.Children.Add(Ui.Small("Encrypted for your Windows account in " + (Snap.On ? @"C:\Users\you\AppData\Roaming\HallowCapture\history" : Paths.HistoryDir) + ". Never synced, never sent anywhere, and other Hallow apps only ever see how many items there are. " +
-                "Not kept: copies from password managers (Hallow Keys, Hallow Authenticator, NordPass, KeePass, Bitwarden, 1Password and more), anything an app marks private, and nothing while history is paused."));
+                "Not kept: copies from password managers (Hallow Keys, Hallow Authenticator, NordPass, KeePass, Bitwarden, 1Password and more), the apps you list above, anything an app marks private, and nothing while history is paused.")); // 1.6: the list
             k.Children.Add(Ui.Note(ps));
             yield return Ui.Card(k);
+        }
+
+        // 1.6: apps whose copies are never kept - the user's own list on top of the password managers. Added by name (as Task Manager
+        // shows the process) or with one click from the apps already in the history; removed with x.
+        WrapPanel excludedChips, recentChips; Action fillExcluded; TextBox excludeBox; TextBlock excludeNote;
+        FrameworkElement ExcludeCard()
+        {
+            var s = c.S; var sp = new StackPanel();
+            sp.Children.Add(Ui.Label("NEVER KEEP COPIES FROM"));
+            excludedChips = new WrapPanel(); sp.Children.Add(excludedChips);
+            var row = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var addBtn = Ui.Btn("Add", "Never keep copies from this app", () => AddExcluded(excludeBox.Text)); addBtn.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(addBtn, Dock.Right); row.Children.Add(addBtn);
+            var g = new Grid();
+            excludeBox = new TextBox { Style = Ui.St("Field"), MaxLength = 80, ToolTip = "The app's name as Task Manager's Details tab shows it (slack.exe or slack) - or paste the path of its .exe" };
+            var ph = new TextBlock { Text = "An app's name, e.g. slack or teams", Foreground = Ui.Res("Muted"), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(11, 0, 0, 0) };
+            excludeBox.TextChanged += (o, e) => ph.Visibility = excludeBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            excludeBox.KeyDown += (o, e) => { if (e.Key == Key.Enter) { AddExcluded(excludeBox.Text); e.Handled = true; } };
+            g.Children.Add(excludeBox); g.Children.Add(ph); row.Children.Add(g);
+            sp.Children.Add(row);
+            var rl = new TextBlock { Text = "From your history", Foreground = Ui.Res("Muted"), FontSize = 11.5, Margin = new Thickness(0, 10, 0, 4) }; sp.Children.Add(rl);
+            recentChips = new WrapPanel(); sp.Children.Add(recentChips);
+            excludeNote = Ui.Small(""); excludeNote.Margin = new Thickness(0, 8, 0, 0); sp.Children.Add(excludeNote);
+            fillExcluded = () =>
+            {
+                excludedChips.Children.Clear(); recentChips.Children.Clear();
+                var list = s.HistoryExclude ?? new List<string>();
+                foreach (var a in list) excludedChips.Children.Add(Chip(a, true));
+                if (list.Count == 0) excludedChips.Children.Add(Ui.Small("No apps of your own yet - password managers are always left out."));
+                var recent = c.Store.Items.Where(i => !string.IsNullOrEmpty(i.Source)).GroupBy(i => i.Source).OrderByDescending(x => x.Count()).Select(x => x.Key)
+                    .Where(a => a != "hallowcapture" && !list.Contains(a) && !ClipPrivacy.IsSecretApp(a)).Take(8).ToList();
+                foreach (var a in recent) recentChips.Children.Add(Chip(a, false));
+                rl.Visibility = recentChips.Visibility = recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                if (excludeNote.Tag == null) excludeNote.Text = "New copies from these apps are never kept, like the password managers' (Hallow Keys, NordPass, KeePass, Bitwarden, 1Password and more). Copies already in the history stay until you delete them.";
+            };
+            fillExcluded();
+            return Ui.Card(sp);
+        }
+        // an excluded app (with x to remove it) or one from the history (click to exclude it)
+        FrameworkElement Chip(string app, bool excluded)
+        {
+            var b = new Button { Style = Ui.St("Ghost"), Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 4, 8, 5), ToolTip = excluded ? "Keep copies from " + app + " again" : "Never keep copies from " + app };
+            var p = new StackPanel { Orientation = Orientation.Horizontal };
+            p.Children.Add(new TextBlock { Text = excluded ? app : "+ " + app, VerticalAlignment = VerticalAlignment.Center });
+            if (excluded) { var x = Icons.Make("xmark", 10, Ui.Res("Muted")); x.Margin = new Thickness(7, 1, 0, 0); x.VerticalAlignment = VerticalAlignment.Center; p.Children.Add(x); }
+            b.Content = p;
+            var bg = new Border { Background = excluded ? Ui.Res("PanelHi") : Brushes.Transparent, CornerRadius = new CornerRadius(12), Child = b, Margin = new Thickness(0, 0, 6, 6) }; b.Margin = new Thickness(0);
+            b.Click += (o, e) => { if (excluded) { c.IncludeApp(app); fillExcluded(); } else AddExcluded(app); };
+            return bg;
+        }
+        public string AddExcluded(string text)
+        {
+            var n = ClipPrivacy.AppName(text); string msg;
+            if (n == null) msg = "That isn't an app name - type it the way Task Manager's Details tab shows it (slack.exe or slack).";
+            else if (n == "hallowcapture") msg = "Hallow Capture's own copies are your captures - they stay.";
+            else if (ClipPrivacy.IsSecretApp(n)) msg = n + " is a password manager - its copies are never kept already.";
+            else if (c.S.HistoryExclude != null && c.S.HistoryExclude.Contains(n)) msg = n + " is in the list already.";
+            else if (!c.ExcludeApp(n)) msg = "The list is full (" + ClipPrivacy.MaxExcluded + " apps).";
+            else { msg = "Copies from " + n + " won't be kept from now on."; if (excludeBox != null) excludeBox.Text = ""; }
+            if (excludeNote != null) { excludeNote.Tag = "msg"; excludeNote.Text = msg; }
+            if (fillExcluded != null) fillExcluded();
+            return msg;
         }
 
         // ================================================================ Settings (the gear): look and Hallow family, about
@@ -482,6 +606,7 @@ namespace HallowCapture
             statusLine.Text = (taken.Count > 0 ? "Taken by another app: " + string.Join(", ", taken) + "   ·   " : "") + (today == 1 ? "1 capture today" : today + " captures today") + (c.S.HistoryPaused ? "   ·   clipboard history paused" : "");
             statusLine.Foreground = taken.Count > 0 ? Pal.B("#FFB060") : Ui.Res("Muted");
             statusRight.Text = (c.S.HistoryOn ? c.Store.Items.Count + (c.Store.Items.Count == 1 ? " copy" : " copies") + " in the history" : "Clipboard history off") + "   ·   v" + Program.Version;
+            if (fillExcluded != null) fillExcluded();   // 1.6: the apps from the history change as it does
             if (historyCount != null) historyCount.Text = c.Store.Items.Count + (c.Store.Items.Count == 1 ? " item" : " items") + " in the history (" + c.Store.Items.Count(i => i.Pinned) + " pinned).";
             if (updateLine != null) updateLine.Text = "Hallow Capture " + Program.Version + ".  " + (c.UpdateText ?? "Checks for updates once a day and always asks before installing.");
         }

@@ -22,6 +22,8 @@ namespace HallowCapture
         public string Path, Name, Month, Ext;   // Month = "yyyy-MM" (its folder)
         public long Bytes; public DateTime Time; // last write (local)
         public bool Video;                       // an MP4, or a GIF recording
+        public bool ReadOnly;                    // 1.6: from one of the other folders - never changed, deleted or written next to
+        public string Origin;                    // 1.6: that folder, as it is shown ("Pictures\Screenshots"); null = the captures folder
         public bool Picture { get { return !Video; } }
         // a picture is indexed again when it changes (the editor saves over captures)
         public string Key { get { return Path.ToLowerInvariant() + "|" + Bytes + "|" + Time.Ticks; } }
@@ -56,6 +58,68 @@ namespace HallowCapture
                 }
             }
             return list;
+        }
+        // ---- 1.6: other folders, shown read only: an old save folder (its yyyy-MM folders) or a plain folder such as Pictures\Screenshots -
+        // the files right in it and in its month folders, never deeper. At most MaxOther files a folder, newest kept.
+        public const int MaxFolders = 10, MaxOther = 5000;
+        public static string ScreenshotsFolder
+        {
+            get { return Paths.TestDir != null ? System.IO.Path.Combine(Paths.TestDir, "Pictures", "Screenshots") : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots"); }
+        }
+        static string Full(string p) { try { return System.IO.Path.GetFullPath(p.Trim().Trim('"')).TrimEnd('\\'); } catch { return null; } }
+        public static bool Inside(string path, string root)
+        {
+            var a = Full(path); var b = Full(root ?? ""); if (a == null || string.IsNullOrEmpty(b)) return false;
+            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase) || a.StartsWith(b + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+        // full paths, no blanks or repeats, nothing inside the captures folder (it's shown already), at most MaxFolders
+        public static List<string> CleanFolders(IEnumerable<string> list, string saveRoot)
+        {
+            var o = new List<string>(); if (list == null) return o;
+            foreach (var f in list)
+            {
+                if (string.IsNullOrWhiteSpace(f)) continue; var p = Full(f); if (p == null || p.Length < 3) continue;
+                if (Inside(p, saveRoot) || o.Any(x => string.Equals(x, p, StringComparison.OrdinalIgnoreCase))) continue;
+                o.Add(p); if (o.Count >= MaxFolders) break;
+            }
+            return o;
+        }
+        // how a folder is shown: "Pictures\Screenshots" (its last two parts)
+        public static string FolderLabel(string folder)
+        {
+            if (string.IsNullOrEmpty(folder)) return "";
+            var t = folder.TrimEnd('\\'); var name = System.IO.Path.GetFileName(t); var up = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(t) ?? "");
+            return string.IsNullOrEmpty(up) || up.EndsWith(":") ? (string.IsNullOrEmpty(name) ? t : name) : up + "\\" + name;
+        }
+        public static List<LibItem> ScanOther(string folder)
+        {
+            var list = new List<LibItem>();
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return list;
+            var label = FolderLabel(folder);
+            Action<string, bool> take = (d, month) =>
+            {
+                foreach (var f in SafeFiles(d))
+                {
+                    try
+                    {
+                        var fi = new FileInfo(f); if ((fi.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
+                        var it = Item(f, fi.Length, fi.LastWriteTime); if (it == null) continue;
+                        if (!month) it.Month = it.Time.ToString("yyyy-MM", CultureInfo.InvariantCulture);   // a plain folder: by the file's own month
+                        it.ReadOnly = true; it.Origin = label; list.Add(it);
+                    }
+                    catch { }
+                }
+            };
+            take(folder, false);
+            foreach (var d in SafeDirs(folder)) if (IsMonthFolder(System.IO.Path.GetFileName(d))) take(d, true);
+            return list.Count > MaxOther ? list.OrderByDescending(i => i.Time).Take(MaxOther).ToList() : list;
+        }
+        // the captures folder and the other folders together (a file is listed once)
+        public static List<LibItem> ScanAll(string root, IEnumerable<string> others)
+        {
+            var all = Scan(root); var seen = new HashSet<string>(all.Select(i => i.Path), StringComparer.OrdinalIgnoreCase);
+            if (others != null) foreach (var f in others) foreach (var it in ScanOther(f)) if (seen.Add(it.Path)) all.Add(it);
+            return all;
         }
         static string[] SafeDirs(string d) { try { return Directory.GetDirectories(d); } catch { return new string[0]; } }
         static string[] SafeFiles(string d) { try { return Directory.GetFiles(d); } catch { return new string[0]; } }

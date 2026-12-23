@@ -61,6 +61,7 @@ namespace HallowCapture
                 Snap.Save(rc, Path.Combine(dir, "record-card-" + look + ".png"), CardSnapW, 0); rc.Close();
                 Snaps14(dir, look, desk);
                 Snaps15(dir, look, desk, c);
+                Snaps16(dir, look, desk, c);
 
                 // 1.2: the card with Edit in Hallow Paint (Paint made to look installed - nothing is started), and the library
                 HallowPaint.ExeOverride = @"C:\Users\you\AppData\Local\Programs\Hallow Paint\HallowPaint.exe"; HallowPaint.Exists = p => true;
@@ -236,7 +237,7 @@ namespace HallowCapture
         static void Snaps15(string dir, string look, SyntheticScreen desk, Controller c)
         {
             var info = new VideoInfo { W = 1280, H = 720, DurationMs = 42400, Fps = 30, Sound = true, Ext = "mp4", Bytes = 9640000 };
-            var keys = new KeyFrameInfo { Duration = 42400 * QuickCut.Tick, Sound = true }; for (long k = 0; k < 42400; k += 2000) keys.Keys.Add(k * QuickCut.Tick);
+            var keys = MadeKeys(42400);
             Func<TrimHost> host = () => new TrimHost
             {
                 Name = "Recording 2026-11-28 10-20-03.mp4", Info = info,
@@ -266,6 +267,73 @@ namespace HallowCapture
             var page = new FakeScrollPage(300, 420, 1600, 40, 0) { Horizontal = true }; var ses = new ScrollSession(page) { SettleMs = 0 }; var wide = ses.Run();
             var wc = new CaptureCard(wide, @"C:\Users\you\Hallow Captures\2026-12\Capture 2026-12-22 09-41-17.png", "Copied and saved to 2026-12\\Capture 2026-12-22 09-41-17.png");
             Snap.Save(wc, Path.Combine(dir, "card-wide-" + look + ".png"), CardSnapW, 0); wc.Close();
+        }
+
+        // made-up key frame info: a picture every 1/30 s (as Mp4Writer stores them), a key frame every 2 s (1.6: with every picture's time)
+        static KeyFrameInfo MadeKeys(long ms)
+        {
+            var k = new KeyFrameInfo { Duration = ms * QuickCut.Tick, Sound = true };
+            for (int i = 0; i * 1000L / 30 < ms; i++) { long t = i * 1000L / 30; k.Frames.Add(t * QuickCut.Tick); if (i % 60 == 0) k.Keys.Add(t * QuickCut.Tick); }
+            return k;
+        }
+
+        // ---- 1.6: the frame-exact quick cut (and with it off), the Clipboard page's own list of apps, the Screenshots page's other
+        // folders and scroll back, the library with another folder (made-up, read only), a recording card whose sound moved
+        static void Snaps16(string dir, string look, SyntheticScreen desk, Controller c)
+        {
+            var info = new VideoInfo { W = 1280, H = 720, DurationMs = 42400, Fps = 30, Sound = true, Ext = "mp4", Bytes = 9640000 };
+            var keys = MadeKeys(42400);
+            Func<TrimHost> host = () => new TrimHost
+            {
+                Name = "Recording 2026-12-22 18-02-41.mp4", Info = info,
+                Frame = (ms, done) => done(desk.Grab(new PxRect(160, 90, 960, 540))),
+                Estimate = (job, done) => done(job.Exact ? "MP4  ·  quick cut, frame-exact  ·  about 8.4 MB" : job.Quick ? "MP4  ·  quick cut  ·  about 8.2 MB" : "MP4  ·  about 8.6 MB"),
+                Save = (job, p, done) => done(null, ""), Folder = f => null,
+                KeyFrames = done => done(keys), PickPath = job => null,
+            };
+            var te = new TrimWindow(host()); te.SetRange(3200, 41000); te.Quick = true;
+            Snap.Save(te, Path.Combine(dir, "trim-exact-" + look + ".png"), 820, 620); te.Close();
+            var ts = new TrimWindow(host()); ts.SetRange(3200, 9000); ts.Quick = true; ts.Message = "Saved Recording 2026-12-22 18-02-41 (cut).mp4 (1.3 MB). Quick cut 0:03.2 – 0:09.0, exactly your part (0:03.2 – 0:04.0 re-encoded, the rest copied).";
+            Snap.Save(ts, Path.Combine(dir, "trim-exact-saved-" + look + ".png"), 820, 620); ts.Close();
+            var to = new TrimWindow(host()); to.SetRange(3200, 41000); to.Quick = true; to.Exact = false;
+            Snap.Save(to, Path.Combine(dir, "trim-exact-off-" + look + ".png"), 820, 620); to.Close();
+            var tn = new TrimWindow(host()); tn.SetRange(3200, 14800); tn.Quick = true; tn.FitTo(560);
+            Snap.Save(tn, Path.Combine(dir, "trim-exact-narrow-" + look + ".png"), 560, 460); tn.Close();
+
+            // the Clipboard page with two apps of the user's own, and the Screenshots page with two other folders (made-up paths)
+            var s = c.S; s.HistoryExclude = new List<string> { "slack", "teams" };
+            s.LibraryFolders = new List<string> { @"C:\Users\you\Pictures\Screenshots", @"D:\Old Captures" };
+            var mw = new MainWindow(c); mw.Refresh();
+            mw.Page = "clipboard"; mw.FitTo(860); Snap.Save(mw, Path.Combine(dir, "main-clipboard-exclude-" + look + ".png"), 860, 0);
+            mw.FitTo(640); Snap.Save(mw, Path.Combine(dir, "main-narrow-clipboard-exclude-" + look + ".png"), 640, 0);
+            mw.Page = "screenshots"; mw.FitTo(860); Snap.Save(mw, Path.Combine(dir, "main-screenshots-folders-" + look + ".png"), 860, 0);
+            mw.FitTo(640); Snap.Save(mw, Path.Combine(dir, "main-narrow-screenshots-folders-" + look + ".png"), 640, 0);
+            mw.CloseForReal();
+            s.HistoryExclude = new List<string>(); s.LibraryFolders = new List<string>();
+            var mw0 = new MainWindow(c); mw0.Refresh(); mw0.Page = "clipboard"; mw0.FitTo(860);
+            Snap.Save(mw0, Path.Combine(dir, "main-clipboard-exclude-empty-" + look + ".png"), 860, 0); mw0.CloseForReal();
+
+            // the library with Pictures\Screenshots shown read only
+            var lh = SnapLibrary(desk); var baseItems = lh.Items(); var rnd = new Random(16); var extra = new List<LibItem>(); var thumbsOf = lh.Thumb;
+            var shotThumbs = new Dictionary<string, BitmapSource>();
+            foreach (var t in new[] { new DateTime(2026, 11, 28, 9, 12, 4), new DateTime(2026, 11, 26, 21, 40, 19), new DateTime(2026, 11, 20, 13, 5, 51) })
+            {
+                var it = Library.Item(@"C:\Users\you\Pictures\Screenshots\Screenshot " + t.ToString("yyyy-MM-dd HHmmss") + ".png", 690000 + rnd.Next(400000), t);
+                it.ReadOnly = true; it.Origin = @"Pictures\Screenshots"; it.Month = t.ToString("yyyy-MM"); extra.Add(it);
+                int x = rnd.Next(0, 700), y = rnd.Next(0, 340); shotThumbs[it.Key] = Img.Shrink(desk.Grab(new PxRect(x, y, 520, 360)), 320);
+            }
+            var all = baseItems.Concat(extra).ToList();
+            lh.Items = () => all;
+            lh.Thumb = (it, done) => { BitmapSource b; if (shotThumbs.TryGetValue(it.Key, out b)) done(b); else thumbsOf(it, done); };
+            var lw = new LibraryWindow(lh);
+            lw.Select(extra[0]); Snap.Save(lw, Path.Combine(dir, "library-other-" + look + ".png"), 1060, 720);
+            lw.Kind = "other"; Snap.Save(lw, Path.Combine(dir, "library-other-only-" + look + ".png"), 1060, 720);
+            lw.Kind = "all"; lw.FitTo(720); lw.Select(extra[1]); Snap.Save(lw, Path.Combine(dir, "library-other-narrow-" + look + ".png"), 720, 520); lw.Close();
+
+            // a recording whose sound followed a new default device
+            var rc = new RecordingCard(@"C:\Users\you\Hallow Captures\2026-12\Recording 2026-12-22 18-02-41.mp4", desk.Grab(new PxRect(300, 120, 640, 360)), 42400, 9640000,
+                "Sound: 0:12 system sound moved to Headset Earphone (USB Audio). Saved to 2026-12\\Recording 2026-12-22 18-02-41.mp4");
+            Snap.Save(rc, Path.Combine(dir, "record-card-moved-" + look + ".png"), CardSnapW, 0); rc.Close();
         }
 
         // ---- 1.4: the wider cards, the recording bar with a length and sound, the scrolling capture's Stop bar, the trim window

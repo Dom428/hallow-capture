@@ -19,7 +19,8 @@ using System.Windows.Threading;
 namespace HallowCapture
 {
     // 1.5: Quick = the quick cut (no re-encoding, snapped to key frames); Target = where Save as points (null = next to the recording)
-    public class TrimJob { public long Start, End; public bool Gif; public int Fps, Width; public bool Replace; public bool Quick; public string Target; }
+    // 1.6: Exact = the quick cut starts and ends on your frames (only the part up to the next key frame is re-encoded)
+    public class TrimJob { public long Start, End; public bool Gif; public int Fps, Width; public bool Replace; public bool Quick; public bool Exact; public string Target; }
 
     public class TrimHost
     {
@@ -42,7 +43,7 @@ namespace HallowCapture
         readonly RangeBar bar; readonly TextBlock rangeText = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
         readonly TextBlock estimate = new TextBlock { Foreground = null, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         readonly TextBlock message = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-        RadioButton videoPill, gifPill; ComboBox fpsBox, widthBox; StackPanel gifOpts; CheckBox replace, quick; Button save, cancel, folderBtn, saveAs; TextBlock fpsLabel, widthLabel;
+        RadioButton videoPill, gifPill; ComboBox fpsBox, widthBox; StackPanel gifOpts; CheckBox replace, quick, exact; Button save, cancel, folderBtn, saveAs; TextBlock fpsLabel, widthLabel;
         readonly TextBlock snapText = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
         KeyFrameInfo keys; bool keysAsked;   // 1.5: the quick cut
         readonly DispatcherTimer estimateLater = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
@@ -101,8 +102,12 @@ namespace HallowCapture
             quick = Ui.Switch("Quick cut - no re-encoding", false, v => QuickChanged());
             quick.ToolTip = "Copies the video and sound as they are (seconds, no quality lost) - the cut snaps to the key frames around your part";
             quick.Margin = new Thickness(0, 4, 18, 4);
+            // 1.6: frame-exact - only the pictures up to the next key frame are encoded again, so the cut is where you put it
+            exact = Ui.Switch("Frame-exact", true, v => { UpdateSnap(); EstimateNow(); });
+            exact.ToolTip = "Starts and ends on your frames: only the pictures from your start up to the next key frame are encoded again (usually under 2 s), the rest is copied as it is. Off: no re-encoding at all, the cut snaps to key frames";
+            exact.Margin = new Thickness(0, 4, 18, 4);
             var switches = new WrapPanel { Orientation = Orientation.Horizontal };
-            switches.Children.Add(quick); switches.Children.Add(replace);
+            switches.Children.Add(quick); switches.Children.Add(exact); switches.Children.Add(replace);
             msgRow.Children.Add(switches);
             var msgBox = new StackPanel(); msgBox.Children.Add(msgRow);
             message.Margin = new Thickness(20, 2, 20, 0); msgBox.Children.Add(message);
@@ -141,13 +146,15 @@ namespace HallowCapture
         public string Message { get { return message.Text; } set { message.Text = value; } }
         public bool QuickAvailable { get { return info.Ext == "mp4"; } }
         public bool Quick { get { return QuickAvailable && !Gif && quick.IsChecked == true; } set { quick.IsChecked = value; QuickChanged(); } }
+        public bool Exact { get { return Quick && exact != null && exact.IsChecked == true; } set { exact.IsChecked = value; UpdateSnap(); EstimateNow(); } }
         public string SnapText { get { return snapText.Visibility == Visibility.Visible ? snapText.Text : ""; } }
         public bool SaveAsShown { get { return saveAs.Visibility == Visibility.Visible; } }
-        TrimJob Job() { return new TrimJob { Start = Start, End = End, Gif = Gif, Fps = Fps, Width = Gif ? OutWidth : info.W, Replace = !Gif && Replace, Quick = Quick }; }
+        TrimJob Job() { return new TrimJob { Start = Start, End = End, Gif = Gif, Fps = Fps, Width = Gif ? OutWidth : info.W, Replace = !Gif && Replace, Quick = Quick, Exact = Exact }; }
         // 1.5: the key frames are asked for once, the first time the quick cut is switched on
         void QuickChanged()
         {
             if (quick == null || save == null) return;
+            if (exact != null) exact.Visibility = Quick ? Visibility.Visible : Visibility.Collapsed;
             if (Quick && !keysAsked && h.KeyFrames != null)
             {
                 keysAsked = true;
@@ -162,8 +169,11 @@ namespace HallowCapture
             if (!Quick) { snapText.Visibility = Visibility.Collapsed; return; }
             snapText.Visibility = Visibility.Visible;
             if (keys == null) { if (h.KeyFrames != null && !snapText.Text.StartsWith("Couldn")) snapText.Text = "Finding the key frames..."; return; }
+            // 1.6: frame-exact when the video allows it, else snapped (and why)
+            string why = Exact ? QuickCut.ExactWhyNot(keys) : null;
+            if (Exact && why == null) { snapText.Text = QuickCut.DescribeExact(QuickCut.PlanExact(keys, Start * QuickCut.Tick, End * QuickCut.Tick)); return; }
             long from, to; QuickCut.Snap(keys.Keys, keys.Duration > 0 ? keys.Duration : info.DurationMs * QuickCut.Tick, Start * QuickCut.Tick, End * QuickCut.Tick, out from, out to);
-            snapText.Text = QuickCut.Describe(Start, End, from / QuickCut.Tick, to / QuickCut.Tick);
+            snapText.Text = QuickCut.Describe(Start, End, from / QuickCut.Tick, to / QuickCut.Tick) + (why != null ? " (frame-exact isn't possible: " + why + ")" : "");
         }
 
         void KindChanged()
@@ -173,6 +183,7 @@ namespace HallowCapture
             gifOpts.Visibility = g ? Visibility.Visible : Visibility.Collapsed;
             replace.Visibility = g ? Visibility.Collapsed : Visibility.Visible;
             quick.Visibility = g || !QuickAvailable ? Visibility.Collapsed : Visibility.Visible;
+            if (exact != null) exact.Visibility = Quick ? Visibility.Visible : Visibility.Collapsed;
             UpdateSnap();
             save.Content = g ? "Save GIF" : "Save video";
             save.ToolTip = g ? "Save the part as a GIF next to the recording" : "Save the part as a new " + info.Ext.ToUpperInvariant() + " next to the recording";
@@ -191,7 +202,7 @@ namespace HallowCapture
         {
             if (h.Estimate == null || bar == null) return;
             var job = Job(); estimate.Text = job.Gif ? "Working out the size..." : "";
-            h.Estimate(job, t => { var now = Job(); if (now.Gif == job.Gif && now.Start == job.Start && now.End == job.End && now.Fps == job.Fps && now.Width == job.Width && now.Quick == job.Quick) estimate.Text = t; });
+            h.Estimate(job, t => { var now = Job(); if (now.Gif == job.Gif && now.Start == job.Start && now.End == job.End && now.Fps == job.Fps && now.Width == job.Width && now.Quick == job.Quick && now.Exact == job.Exact) estimate.Text = t; });
         }
         public void SaveNow() { Save(Job()); }
         // 1.5: Save as - the host asks where (never over the recording itself)
@@ -317,6 +328,11 @@ namespace HallowCapture
                         // the samples are copied as they are: the snapped part's share of the file
                         KeyFrameInfo k; lock (keyGate) k = keyCache;
                         if (k == null) { done("MP4  ·  quick cut"); return; }
+                        if (job.Exact && QuickCut.ExactWhyNot(k) == null)
+                        {
+                            var pl = QuickCut.PlanExact(k, job.Start * QuickCut.Tick, job.End * QuickCut.Tick);   // 1.6
+                            done("MP4  ·  quick cut, frame-exact  ·  about " + RecordingCard.Size(QuickCut.Estimate(info.Bytes, k.Duration > 0 ? k.Duration : info.DurationMs * QuickCut.Tick, pl.First, pl.End))); return;
+                        }
                         var ft = snapped(k, job);
                         done("MP4  ·  quick cut  ·  about " + RecordingCard.Size(QuickCut.Estimate(info.Bytes, k.Duration > 0 ? k.Duration : info.DurationMs * QuickCut.Tick, ft[0], ft[1]))); return;
                     }
@@ -359,11 +375,27 @@ namespace HallowCapture
                             else if (info.Ext == "gif") Clips.Gif(path, dst, job.Start, job.End, 0, info.W, () => cancel.On, prog);
                             else if (quickCut)
                             {
-                                // 1.5: no re-encoding - the samples between the key frames around the part, copied as they are
-                                var ft = snapped(keysNow(), job);
-                                QuickCut.Copy(path, dst, ft[0], ft[1], () => cancel.On, prog);
-                                long fromMs = ft[0] / QuickCut.Tick, toMs = ft[1] / QuickCut.Tick;
-                                cutNote = " Quick cut " + Clips.Time(fromMs, true) + " – " + Clips.Time(toMs, true) + (QuickCut.Snapped(job.Start * QuickCut.Tick, job.End * QuickCut.Tick, ft[0], ft[1]) ? ", snapped to the key frames around your part." : ", exactly your part.");
+                                var kf = keysNow(); string whyNot = job.Exact ? QuickCut.ExactWhyNot(kf) : null; bool done16 = false;
+                                if (job.Exact && whyNot == null)
+                                {
+                                    // 1.6: frame-exact - only the pictures up to the next key frame are encoded again, the rest copied
+                                    var pl = QuickCut.PlanExact(kf, job.Start * QuickCut.Tick, job.End * QuickCut.Tick);
+                                    try
+                                    {
+                                        QuickCut.CopyExact(path, dst, pl, () => cancel.On, prog); done16 = true;
+                                        cutNote = " Quick cut " + Clips.Time(pl.First / QuickCut.Tick, true) + " – " + Clips.Time(pl.End / QuickCut.Tick, true) + ", exactly your part" + (pl.Reencode ? " (" + Clips.Time(pl.First / QuickCut.Tick, true) + " – " + Clips.Time(Math.Min(pl.Key, pl.End) / QuickCut.Tick, true) + " re-encoded, the rest copied)." : ", every picture copied.");
+                                    }
+                                    catch (NotSupportedException ns) { whyNot = ns.Message; }
+                                }
+                                if (!done16)
+                                {
+                                    // 1.5: no re-encoding - the samples between the key frames around the part, copied as they are
+                                    var ft = snapped(kf, job);
+                                    QuickCut.Copy(path, dst, ft[0], ft[1], () => cancel.On, prog);
+                                    long fromMs = ft[0] / QuickCut.Tick, toMs = ft[1] / QuickCut.Tick;
+                                    cutNote = " Quick cut " + Clips.Time(fromMs, true) + " – " + Clips.Time(toMs, true) + (QuickCut.Snapped(job.Start * QuickCut.Tick, job.End * QuickCut.Tick, ft[0], ft[1]) ? ", snapped to the key frames around your part." : ", exactly your part.")
+                                        + (whyNot != null ? " Frame-exact wasn't possible: " + whyNot + "." : "");
+                                }
                             }
                             else Clips.Mp4(path, dst, job.Start, job.End, info.W, info.H, Math.Round(info.Fps), 0, true, () => cancel.On, prog);
                             if (target != null && dst != target) { File.Delete(target); File.Move(dst, target); dst = target; }   // over the file the picker said to replace

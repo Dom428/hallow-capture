@@ -55,6 +55,10 @@ namespace HallowCapture
         [DataMember] public string RecordMicId;         // the microphone
         [DataMember] public string RecordMicName;
         [DataMember] public string ScrollDirection = "down";   // down | right (wide spreadsheets, timelines)
+        // ---- 1.6: a scrolling capture scrolls the page back afterwards; apps whose copies are never kept; other folders the library shows
+        [DataMember] public bool ScrollBack = true;     // put the page back where it was (older files load with it on)
+        [DataMember] public List<string> HistoryExclude;   // process names (lower case, no .exe) - on top of the password managers
+        [DataMember] public List<string> LibraryFolders;   // shown read only in the library (an old save folder, Pictures\Screenshots)
         // ---- hotkeys: "" = none, null = the default for this PC (see Hotkeys.Defaults)
         [DataMember] public Dictionary<string, string> Keys;
         // ---- clipboard history
@@ -73,7 +77,7 @@ namespace HallowCapture
         [DataMember] public string CountDay;            // captures today (a count only)
         [DataMember] public int CountToday;
 
-        [OnDeserializing] void Defaults(StreamingContext c) { AutoCopy = true; AutoSave = true; ShowCard = true; Format = "png"; RecordFormat = "mp4"; JpgQuality = 90; Delay = 5; DiscordLimitMb = 10; RecordLimit = 60; ScrollDirection = "down"; HistoryOn = true; MaxItems = 200; MaxDays = 30; ForgetSecrets = true; UseHallowIcon = true; UseHallowAccent = true; Look = HallowCapture.Look.Follow; }
+        [OnDeserializing] void Defaults(StreamingContext c) { AutoCopy = true; AutoSave = true; ShowCard = true; Format = "png"; RecordFormat = "mp4"; JpgQuality = 90; Delay = 5; DiscordLimitMb = 10; RecordLimit = 60; ScrollDirection = "down"; ScrollBack = true; HistoryOn = true; MaxItems = 200; MaxDays = 30; ForgetSecrets = true; UseHallowIcon = true; UseHallowAccent = true; Look = HallowCapture.Look.Follow; }
 
         public static readonly int[] RecordLimits = { 30, 60, 300, 0 };
         public static string LimitText(int sec) { return sec <= 0 ? "no limit" : sec < 60 ? sec + " s" : sec / 60 + " min"; }
@@ -84,6 +88,8 @@ namespace HallowCapture
         public void Fix()
         {
             if (Keys == null) Keys = new Dictionary<string, string>();
+            HistoryExclude = ClipPrivacy.CleanApps(HistoryExclude);
+            LibraryFolders = Library.CleanFolders(LibraryFolders, SaveFolderRoot);
             if (Format != "jpg" && !(Format == "webp" && Img.WebPAvailable)) Format = "png";
             if (RecordFormat != "gif") RecordFormat = "mp4";
             if (JpgQuality < 50 || JpgQuality > 100) JpgQuality = 90;

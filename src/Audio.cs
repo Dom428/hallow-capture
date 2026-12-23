@@ -24,6 +24,14 @@ namespace HallowCapture
         float[] Read(out int frames);   // what arrived since the last call (interleaved L R), or null
     }
 
+    // 1.6: a source that follows Windows' sound devices while recording - a new default device (headphones plugged in, a switch in
+    // Windows' sound settings) or a picked device that's unplugged: it moves to Windows' default and the recording goes on
+    public interface IDeviceFollower
+    {
+        string Watch();                // asked about twice a second: null = nothing changed, else the device it moved to (opened and started)
+        string Recover(Exception why); // reading failed (the device went away): open Windows' default instead; its name - throws when there's none
+    }
+
     // ================================================================ mixing (pure: tested without any device)
     public class AudioMix
     {
@@ -216,7 +224,7 @@ namespace HallowCapture
             finally { Marshal.ReleaseComObject(en); }
             return o;
         }
-        static string FriendlyName(IMMDevice dev)
+        internal static string FriendlyName(IMMDevice dev)
         {
             IPropertyStore ps; if (dev.OpenPropertyStore(0, out ps) < 0 || ps == null) return null;   // STGM_READ
             var pv = Marshal.AllocCoTaskMem(24);
@@ -233,9 +241,10 @@ namespace HallowCapture
     }
 
     // ================================================================ a WASAPI device (shared mode, polled)
-    public class WasapiSource : IAudioSource
+    public class WasapiSource : IAudioSource, IDeviceFollower
     {
-        readonly bool loopback; readonly string deviceId; IAudioClient client; IAudioCaptureClient cap; AudioFormat fmt; Resampler rs; bool started;
+        readonly bool loopback; string deviceId; IAudioClient client; IAudioCaptureClient cap; AudioFormat fmt; Resampler rs; bool started;
+        string openedId, openedName; IMMDeviceEnumerator watcher;   // 1.6: which device is open, and the enumerator that watches for changes
         public string Name { get { return loopback ? "system sound" : "microphone"; } }
         public string Fallback;   // 1.5: the picked device couldn't be opened, so the default was used (said on the card)
         public WasapiSource(bool systemSound) : this(systemSound, null) { }
@@ -257,9 +266,11 @@ namespace HallowCapture
                     {
                         if (dev != null) { Marshal.ReleaseComObject(dev); dev = null; }
                         Fallback = "the picked " + (loopback ? "speakers" : "microphone") + " isn't connected - used the default";
+                        deviceId = null;   // 1.6: from here on it follows the default
                     }
                 }
                 if (dev == null) MF.Check(en.GetDefaultAudioEndpoint(loopback ? 0 : 1, 0, out dev));   // eRender / eCapture, eConsole
+                { string id; openedId = dev.GetId(out id) >= 0 ? id : null; openedName = AudioDevices.FriendlyName(dev) ?? (loopback ? "the default speakers" : "the default microphone"); }   // 1.6
                 try { object o; MF.Check(dev.Activate(IID_IAudioClient, CLSCTX_ALL, IntPtr.Zero, out o)); return (IAudioClient)o; }
                 finally { Marshal.ReleaseComObject(dev); }
             }
@@ -287,6 +298,36 @@ namespace HallowCapture
             object c; MF.Check(client.GetService(IID_IAudioCaptureClient, out c)); cap = (IAudioCaptureClient)c;
         }
         public void Start() { MF.Check(client.Start()); started = true; }
+        // ---- 1.6: following the devices (on the audio thread, like everything else here)
+        public string Device { get { return openedName; } }
+        public string Watch()
+        {
+            if (watcher == null) watcher = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
+            if (deviceId != null)
+            {
+                // a picked device: only when it's gone (unplugged, turned off) does the recording move to the default
+                IMMDevice d; int state = 0; bool here = watcher.GetDevice(deviceId, out d) >= 0 && d != null && d.GetState(out state) >= 0 && state == 1;
+                if (d != null) Marshal.ReleaseComObject(d);
+                if (here) return null;
+                deviceId = null; Reopen(); return openedName;
+            }
+            IMMDevice def; if (watcher.GetDefaultAudioEndpoint(loopback ? 0 : 1, 0, out def) < 0 || def == null) return null;   // none right now: keep what's open
+            string now = null; try { string id; if (def.GetId(out id) >= 0) now = id; } finally { Marshal.ReleaseComObject(def); }
+            if (now == null || string.Equals(now, openedId, StringComparison.OrdinalIgnoreCase)) return null;
+            Reopen(); return openedName;
+        }
+        public string Recover(Exception why) { deviceId = null; Reopen(); return openedName; }
+        void Reopen()
+        {
+            Close(); fmt = null; Open(); Start();
+        }
+        void Close()
+        {
+            try { if (started && client != null) client.Stop(); } catch { }
+            started = false;
+            if (cap != null) { try { Marshal.ReleaseComObject(cap); } catch { } cap = null; }
+            if (client != null) { try { Marshal.ReleaseComObject(client); } catch { } client = null; }
+        }
         byte[] buf = new byte[0];
         public float[] Read(out int frames)
         {
@@ -309,9 +350,8 @@ namespace HallowCapture
         }
         public void Dispose()
         {
-            try { if (started && client != null) client.Stop(); } catch { }
-            if (cap != null) { try { Marshal.ReleaseComObject(cap); } catch { } cap = null; }
-            if (client != null) { try { Marshal.ReleaseComObject(client); } catch { } client = null; }
+            Close();
+            if (watcher != null) { try { Marshal.ReleaseComObject(watcher); } catch { } watcher = null; }
         }
     }
 
@@ -349,6 +389,8 @@ namespace HallowCapture
         Thread t; volatile bool stop; long endMs = -1; Func<long> clock; Action<short[], int> sink;
         public readonly List<string> Failed = new List<string>();   // "microphone: <why>"
         public string Error; public long FramesOut;
+        public readonly List<string> Switches = new List<string>();   // 1.6: "0:12 system sound moved to Headset Earphone (USB Audio)"
+        public int WatchMs = 500;                                      // 1.6: how often the devices are looked at
         public int Count { get { return sources.Count; } }
         public string Names { get { return string.Join(" + ", sources.ConvertAll(s => s.Name)); } }
 
@@ -377,10 +419,19 @@ namespace HallowCapture
                 long startFrames = clock() * AudioMix.Rate / 1000;
                 foreach (var s in sources) s.Start();
                 for (int i = 0; i < sources.Count; i++) mix.PadTo(i, startFrames);   // the sound starts where the video's clock is
+                var lost = new bool[sources.Count]; long nextWatch = clock() + WatchMs;
                 while (true)
                 {
                     bool last = stop;
-                    for (int i = 0; i < sources.Count; i++) { int n; var f = sources[i].Read(out n); mix.Push(i, f, n); }
+                    for (int i = 0; i < sources.Count; i++)
+                    {
+                        if (lost[i]) continue;   // 1.6: a device that went away and had no replacement - silence (padded below)
+                        int n; float[] f;
+                        try { f = sources[i].Read(out n); }
+                        catch (Exception e) { f = null; n = 0; Follow(i, lost, e); }
+                        mix.Push(i, f, n);
+                    }
+                    if (!last && clock() >= nextWatch) { nextWatch = clock() + WatchMs; for (int i = 0; i < sources.Count; i++) if (!lost[i]) Follow(i, lost, null); }
                     long now = (last && endMs >= 0 ? endMs : clock()) * AudioMix.Rate / 1000;
                     for (int i = 0; i < sources.Count; i++) mix.PadTo(i, last ? now : now - SlackFrames);
                     while (true)
@@ -398,12 +449,72 @@ namespace HallowCapture
             catch (Exception e) { Error = "The sound stopped: " + Short(e); opened.Set(); }
             finally { foreach (var s in sources) { try { s.Dispose(); } catch { } } }
         }
+        // 1.6: asks a source to follow the devices (why = null: has the default changed? else: reading failed) and notes what happened
+        void Follow(int i, bool[] lost, Exception why)
+        {
+            var s = sources[i]; var f = s as IDeviceFollower; long at = clock();
+            if (f == null) { if (why != null) { lost[i] = true; lock (Switches) Switches.Add(SwitchNote(at, s.Name, null)); } return; }
+            try { var to = why == null ? f.Watch() : f.Recover(why); if (to != null) lock (Switches) Switches.Add(SwitchNote(at, s.Name, to)); }
+            catch { lost[i] = true; lock (Switches) Switches.Add(SwitchNote(at, s.Name, null)); }
+        }
+        // "0:12 system sound moved to Headset Earphone (USB Audio)" / "0:40 microphone went away - silence from there"
+        public static string SwitchNote(long ms, string source, string to)
+        {
+            return Clips.Time(Math.Max(0, ms), false) + " " + source + (to != null ? " moved to " + to : " went away - silence from there");
+        }
+        // what the card and the file's info say: "Sound: 0:12 system sound moved to Headset (USB); 0:40 ..." (null = nothing happened)
+        public static string Summary(IList<string> switches)
+        {
+            if (switches == null || switches.Count == 0) return null;
+            var l = new List<string>(switches); var more = l.Count > 6 ? l.Count - 6 : 0; if (more > 0) l = l.GetRange(0, 6);
+            return "Sound: " + string.Join("; ", l) + (more > 0 ? " (and " + more + " more)" : "") + ".";
+        }
         static string Short(Exception e) { return e is COMException ? "Windows said 0x" + ((COMException)e).ErrorCode.ToString("X8") : e.Message; }
         // starts reading; clock = the recording's milliseconds, sink = (16-bit stereo 48 kHz PCM, frames) on the audio thread
         public void Begin(Func<long> recordingClock, Action<short[], int> pcmSink) { clock = recordingClock; sink = pcmSink; begin.Set(); }
         // stops at endMs: the last sound is written (silence up to the end when a source was quiet), then the thread ends
         public void End(long atMs) { endMs = atMs; stop = true; begin.Set(); if (t != null) t.Join(5000); }
         public void Dispose() { stop = true; begin.Set(); if (t != null && t.IsAlive) t.Join(3000); }
+    }
+
+    // ---- 1.6: a line in a file's own info (Properties > Details > Comments - Windows' property system, here for MP4 recordings) - what
+    // happened to the sound while recording. Only ever written to the recording Hallow Capture just made; reading it is for tests.
+    public static class FileComment
+    {
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHGetPropertyStoreFromParsingName(string path, IntPtr bindCtx, int flags, [In, MarshalAs(UnmanagedType.LPStruct)] Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
+        [DllImport("ole32.dll")] static extern int PropVariantClear(IntPtr pv);
+        static readonly Guid IID_IPropertyStore = new Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), PKEY_Comment = new Guid("F29F85E0-4FF9-1068-AB91-08002B27B3D9");
+        const int GPS_DEFAULT = 0, GPS_READWRITE = 2;
+        // null = written, else why not
+        public static string Write(string path, string text)
+        {
+            IPropertyStore ps = null; var pv = Marshal.AllocCoTaskMem(24);
+            try
+            {
+                for (int i = 0; i < 24; i++) Marshal.WriteByte(pv, i, 0);
+                int hr = SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, GPS_READWRITE, IID_IPropertyStore, out ps); if (hr < 0 || ps == null) return "Windows can't write this file's info (0x" + hr.ToString("X8") + ")";
+                Marshal.WriteInt16(pv, 0, 31); Marshal.WriteIntPtr(pv, 8, Marshal.StringToCoTaskMemUni(text ?? ""));   // VT_LPWSTR
+                var key = new PROPERTYKEY { fmtid = PKEY_Comment, pid = 6 };
+                hr = ps.SetValue(ref key, pv); if (hr < 0) return "Windows didn't take the comment (0x" + hr.ToString("X8") + ")";
+                hr = ps.Commit(); return hr < 0 ? "Windows couldn't save the file's info (0x" + hr.ToString("X8") + ")" : null;
+            }
+            catch (Exception e) { return e.Message; }
+            finally { PropVariantClear(pv); Marshal.FreeCoTaskMem(pv); if (ps != null) Marshal.ReleaseComObject(ps); }
+        }
+        public static string Read(string path)
+        {
+            IPropertyStore ps = null; var pv = Marshal.AllocCoTaskMem(24);
+            try
+            {
+                for (int i = 0; i < 24; i++) Marshal.WriteByte(pv, i, 0);
+                if (SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, GPS_DEFAULT, IID_IPropertyStore, out ps) < 0 || ps == null) return null;
+                var key = new PROPERTYKEY { fmtid = PKEY_Comment, pid = 6 };
+                if (ps.GetValue(ref key, pv) < 0) return null;
+                return Marshal.ReadInt16(pv) == 31 ? Marshal.PtrToStringUni(Marshal.ReadIntPtr(pv, 8)) : null;
+            }
+            catch { return null; }
+            finally { PropVariantClear(pv); Marshal.FreeCoTaskMem(pv); if (ps != null) Marshal.ReleaseComObject(ps); }
+        }
     }
 
     // ---- Core Audio interop (only what the capture needs)
@@ -436,6 +547,8 @@ namespace HallowCapture
         [PreserveSig] int GetCount(out int count);
         [PreserveSig] int GetAt(int index, out PROPERTYKEY key);
         [PreserveSig] int GetValue(ref PROPERTYKEY key, IntPtr value);
+        [PreserveSig] int SetValue(ref PROPERTYKEY key, IntPtr value);   // 1.6: the file's comment
+        [PreserveSig] int Commit();
     }
     [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IAudioClient

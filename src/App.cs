@@ -22,8 +22,8 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Capture")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Screenshots and a private clipboard history")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 // built with csc (no project file): this tells .NET (and WPF) the app targets 4.8, so WPF's per-monitor DPI support is on -
 // together with the PerMonitorV2 manifest embedded by build.ps1 (/win32manifest) and HallowCapture.exe.config
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
@@ -32,7 +32,7 @@ namespace HallowCapture
 {
     public static class Program
     {
-        public const string Version = "1.5";
+        public const string Version = "1.6";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -112,7 +112,7 @@ namespace HallowCapture
             Clip = Paths.TestMode || snap ? (IClipboard)new MemoryClipboard() : new WinClipboard();
             Store = new ClipStore(snap ? Path.Combine(Path.GetTempPath(), "HallowCaptureSnapNeverWritten") : Paths.HistoryDir, null);
             ApplyLimits();
-            History = new ClipHistory(Clip, Store, Paths.TestMode || snap ? null : new WinPaste()) { Paused = () => S.HistoryPaused, Enabled = () => S.HistoryOn };
+            History = new ClipHistory(Clip, Store, Paths.TestMode || snap ? null : new WinPaste()) { Paused = () => S.HistoryPaused, Enabled = () => S.HistoryOn, Excluded = () => S.HistoryExclude };
             PrtScOpensSnipping = Hotkeys.PrintScreenOpensSnipping();
         }
         void ApplyLimits() { Store.MaxItems = S.MaxItems; Store.MaxDays = S.MaxDays; Store.ForgetSecrets = S.ForgetSecrets; }
@@ -276,7 +276,7 @@ namespace HallowCapture
                 try
                 {
                     if (!Paths.TestMode) Thread.Sleep(280);   // the overlay is gone from the screen
-                    var ses = new ScrollSession(target);
+                    var ses = new ScrollSession(target) { ScrollBack = S.ScrollBack };   // 1.6: the page goes back where it was
                     if (Paths.TestMode) { ses.SettleMs = 0; ses.StopRequested = () => scrollStop; ses.StopNote = "Stopped."; }
                     else ses.StopRequested = () =>
                     {
@@ -321,7 +321,7 @@ namespace HallowCapture
             if (S.RecordSound && fmt == "mp4")
             {
                 var wanted = new List<IAudioSource>(); var notes = new List<string>(); var real = new List<WasapiSource>();
-                if (Paths.TestMode || !Screen.Real) { if (S.RecordSystemSound) wanted.Add(new ToneSource(440, 0.2)); if (S.RecordMic) wanted.Add(new ToneSource(660, 0.1)); }   // test mode: a made-up tone, never a device
+                if (Paths.TestMode || !Screen.Real) { if (TestAudio != null) wanted.AddRange(TestAudio()); else { if (S.RecordSystemSound) wanted.Add(new ToneSource(440, 0.2)); if (S.RecordMic) wanted.Add(new ToneSource(660, 0.1)); } }   // test mode: a made-up tone, never a device
                 else
                 {
                     // 1.5: the picked devices (by id) while they're connected, else Windows' default
@@ -392,6 +392,8 @@ namespace HallowCapture
             return null;
         }
         public void StopRecording() { if (rec != null) rec.Stop("stopped"); }
+        public Func<List<IAudioSource>> TestAudio;   // 1.6 tests: made-up sources in test mode (never a device)
+        public string LastCommentError;   // 1.6: why the sound note couldn't go in the file's info (null = it did, or there was none)
         void RecordingDone(Recorder r, string path, BitmapSource first, string fallback)
         {
             rec = null;
@@ -405,6 +407,13 @@ namespace HallowCapture
                 try { if (File.Exists(path)) File.Delete(path); } catch { }
                 RecordingIdle.Set(); WriteStatus(false);
                 Flash("triangle-exclamation", r.Error ?? "The recording came out empty.", 6); return;
+            }
+            // 1.6: the sound followed a device switch (or lost a device): said on the card and kept in the file's own info (Comments)
+            var moved = r.Audio != null ? AudioCapture.Summary(r.Audio.Switches) : null;
+            if (moved != null)
+            {
+                fallback = fallback == null ? moved : fallback + " " + moved;
+                if (path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) LastCommentError = FileComment.Write(path, "Hallow Capture - " + moved);
             }
             S.Count(DateTime.Now); S.Save(); LastFile = path; LastRecording = path;
             RecordingIdle.Set(); WriteStatus(true);
@@ -589,6 +598,7 @@ namespace HallowCapture
             p.TogglePin = it => { Store.Pin(it.Id, !it.Pinned); try { Store.Save(); } catch { } };
             p.Paused = () => S.HistoryPaused; p.SetPaused = on => SetPaused(on);
             p.AskClear = () => AskClear(p);
+            p.ExcludeApp = app => ExcludeApp(app);   // 1.6
         }
         public bool AskClear(Window owner)
         {
@@ -597,6 +607,15 @@ namespace HallowCapture
             if (MessageBox.Show(owner, "Clear " + n + (n == 1 ? " item" : " items") + " from your clipboard history?\n\nPinned items stay. This can't be undone.", "Clear clipboard history", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
             Store.Clear(); try { Store.Save(); } catch { } WriteStatus(false); return true;
         }
+        // 1.6: never keep copies from this app again (the copies already kept stay until they are deleted)
+        public bool ExcludeApp(string app)
+        {
+            var n = ClipPrivacy.AppName(app); if (n == null) return false;
+            if (S.HistoryExclude == null) S.HistoryExclude = new List<string>();
+            if (S.HistoryExclude.Contains(n) || S.HistoryExclude.Count >= ClipPrivacy.MaxExcluded) return false;
+            S.HistoryExclude.Add(n); S.Save(); if (main != null) main.Refresh(); return true;
+        }
+        public void IncludeApp(string app) { var n = ClipPrivacy.AppName(app); if (n == null || S.HistoryExclude == null) return; S.HistoryExclude.Remove(n); S.Save(); }
         public void SetPaused(bool on) { S.HistoryPaused = on; S.Save(); WriteStatus(false); if (main != null) main.Refresh(); }
         public void SettingsChanged() { S.Save(); ApplyLimits(); try { History.Tidy(); } catch { } WriteStatus(false); }
 

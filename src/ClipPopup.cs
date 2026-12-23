@@ -25,6 +25,7 @@ namespace HallowCapture
         public Action<ClipItem> Delete, TogglePin;
         public Func<bool> AskClear;              // asks first; true = cleared
         public Func<bool> Paused; public Action<bool> SetPaused;
+        public Action<string> ExcludeApp;        // 1.6: never keep copies from this item's app again
         public Func<DateTime> Now = () => DateTime.UtcNow;
         readonly TextBox search = new TextBox();
         readonly ListBox list = new ListBox();
@@ -140,8 +141,16 @@ namespace HallowCapture
             m.Items.Add(new Separator());
             add(g.Pinned ? "Unpin" : "Pin", "Ctrl+P", () => { if (TogglePin != null) { TogglePin(it); Fill(); } });
             add(g.All.Count > 1 ? "Delete all " + g.All.Count : "Delete", "Del", () => DeleteGroup(g));
+            // 1.6: never keep this app's copies (not offered for Hallow Capture itself - its own pictures)
+            if (ExcludeApp != null && !string.IsNullOrEmpty(it.Source) && it.Source != "hallowcapture")
+            {
+                m.Items.Add(new Separator());
+                var src = it.Source; add("Never keep copies from " + AppLabel(src), "", () => { ExcludeApp(src); Fill(); });
+            }
             return m;
         }
+        // "msedge" -> "Msedge" (the process name, as Task Manager shows it - no guessing at product names)
+        public static string AppLabel(string process) { return string.IsNullOrEmpty(process) ? "" : char.ToUpperInvariant(process[0]) + process.Substring(1); }
         void DeleteGroup(ClipGroup g) { if (Delete == null || g == null) return; int i = list.SelectedIndex; foreach (var x in g.All.ToList()) Delete(x); Fill(); if (list.Items.Count > 0) list.SelectedIndex = Math.Max(0, Math.Min(i, list.Items.Count - 1)); }
         void MarkPaused()
         {

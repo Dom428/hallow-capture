@@ -10,16 +10,14 @@
 | **1.3** | A cleaner, calmer look matching Hallow Hub 2.28: main window with text tabs (Capture tiles, Screenshots, Hotkeys, Clipboard), Library / More / Settings on the right, slim status bar; borderless cards, Muted section capitals, Ghost / Pill / Tool / Tile styles and slim scroll bars in Theme.xaml; calmer cards, clipboard popup, library, editor, overlay, recording bar and notices; narrow windows fold; `--snap` renders every main page and the narrow windows |
 | **1.4** | Editor highlight box and text label (undoable, move with crop); capture card Copy, Save as, Edit, Pin, Copy path (quoted, like "Copy as path"), recording card Copy path; recording length 30 s / 1 min / 5 min / no limit with the Stop bar; MP4 sound - system sound (WASAPI loopback) and / or microphone through Core Audio COM interop, mixed and padded to the video clock, AAC by Media Foundation (off by default); Trim / GIF window (range bar, frame preview, trimmed MP4 with its sound or GIF at 10-25 fps and a picked width, size estimate, optional replace to the Recycle Bin); 2 s key frames; scrolling capture Stop bar; Copy for Discord keeps the sound |
 | **1.5** | Trim quick cut without re-encoding (Source Reader in compressed mode -> Sink Writer: the H.264 / AAC samples copied across, the cut snapped outwards to key frames and said before saving) and Save as (never over the original); recording sound devices picked (IMMDeviceEnumerator list, Windows' default first and by default, remembered by device id, a missing device falls back to the default and the card says so); horizontal scrolling capture (Down / Right setting, WM_MOUSEHWHEEL / WM_HSCROLL / sideways wheel input, the stitcher in columns - views turned on their side; wide card); pipe `capture scroll right / down` |
+| **1.6** | Frame-exact quick cut (only the start up to the next key frame re-encoded with the same H.264 settings, the rest stream-copied; falls back to the key-frame cut when the sequence headers differ, and says why; Frame-exact switch); recording sound follows a new default device or an unplugged one without stopping (Core Audio watched twice a second, silence if nothing is left) and notes it on the card and in the MP4's Comments; scrolling capture scrolls back to where it was (setting, on); clipboard history: a user list of apps whose copies are never kept (Clipboard page, popup right-click); library shows other folders read only (an old save folder, Pictures\Screenshots; Other folders chip, no Delete / Trim / Edit) |
 
 ## Ideas
 
 | Idea | Notes |
 |---|---|
-| Scrolling capture: scroll back up afterwards | Put the page back where it was (count the steps, send them in reverse) |
-| Recording: follow a device switch | 1.5 picks the devices when the recording starts; following a switch (or an unplugged headset) mid-recording is still open |
-| Trim: frame-exact quick cut | 1.5's quick cut snaps to key frames; re-encoding only the first part up to the next key frame would make it exact |
 | Redact: names and addresses | Needs more than patterns (a list of the user's own name / address to look for?) |
-| History: exclude more apps | A user list of apps whose copies are never kept |
-| Library: other folders | Let the library also show an older save folder (or Pictures\Screenshots) - read only |
 | Library: OCR more languages | Pick the OCR language instead of the Windows display language |
+| Library: text search in other folders | 1.6 shows other folders read only; OCR still reads only the captures folder |
+| Trim: frame-exact for other apps' videos | 1.6 joins only when the re-encoded part has the recording's own H.264 settings (Hallow Capture's recordings); others fall back to key frames |
 | Hub / Setup / Remote integration | See README "What Hub, Setup and Remote need to add later" (1.1 adds `scroll` / `record` menu ids and `record stop`; 1.2 adds `library`) |

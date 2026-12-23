@@ -161,6 +161,8 @@ namespace HallowCapture
     }
     // 1.5: a target that scrolls sideways (wide spreadsheets, timelines) - the session stitches columns instead of rows
     public interface IHorizontalScroll { bool Horizontal { get; } }
+    // 1.6: a target that can scroll back the other way (up / left), so the page ends where it was before the capture
+    public interface IScrollBack { bool StepBack(string method, int notches); }
 
     public class ScrollSession
     {
@@ -173,6 +175,9 @@ namespace HallowCapture
         public string MethodUsed;
         public Stitcher Stitch;
         public readonly bool Horizontal;            // 1.5: the target scrolls right
+        public bool ScrollBack = true;              // 1.6: put the page back where it was afterwards (when the target can)
+        public int BackNotches { get; private set; }   // 1.6: how far it scrolled back (wheel notches / line steps)
+        readonly Dictionary<string, double> movedPx = new Dictionary<string, double>(), perNotchMax = new Dictionary<string, double>();
         public ScrollSession(IScrollTarget target) { t = target; Horizontal = target is IHorizontalScroll && ((IHorizontalScroll)target).Horizontal; }
 
         public BitmapSource Run()
@@ -199,6 +204,8 @@ namespace HallowCapture
                     if (r == StitchResult.NoOverlap) { Note = "Stopped where the views no longer overlapped (the page changed or jumped) - kept everything up to there."; break; }
                     last = f; MethodUsed = methods[mi];
                     perNotch = Stitch.LastShift / (double)notches;
+                    double seen; movedPx[methods[mi]] = (movedPx.TryGetValue(methods[mi], out seen) ? seen : 0) + Stitch.LastShift;
+                    if (!perNotchMax.TryGetValue(methods[mi], out seen) || perNotch > seen) perNotchMax[methods[mi]] = perNotch;
                     int band = Stitch.Across - Stitch.Top - Stitch.Bottom;
                     notches = Math.Max(1, Math.Min(12, (int)(band * 0.55 / Math.Max(1, perNotch))));
                     expected = (int)Math.Round(perNotch * notches);
@@ -206,8 +213,21 @@ namespace HallowCapture
                     if (r == StitchResult.Full) { Note = "Stopped at " + Stitch.MaxHeight + " pixels (the " + (Horizontal ? "widest" : "longest") + " picture Hallow Capture makes)."; break; }
                 }
             }
-            finally { t.Done(); }
+            finally { try { if (ScrollBack) Back(); } catch { } t.Done(); }
             return Stitch.Result();
+        }
+        // 1.6: scroll the page back by as far as it moved: per method, the pixels it moved divided by the most one notch moved it, rounded up (a page captured from the top ends at the top; from the middle at most a notch above where it was - the
+        // last step at the end of the page moves less than its notches), sent in steps of up to 12 notches, a moment apart
+        public static int BackNotchesFor(double moved, double perNotch) { return perNotch <= 0 || moved <= 0 ? 0 : (int)Math.Ceiling(moved / perNotch - 0.05); }
+        void Back()
+        {
+            var b = t as IScrollBack; if (b == null) return;
+            foreach (var kv in movedPx)
+            {
+                double pn; if (!perNotchMax.TryGetValue(kv.Key, out pn)) continue;
+                int left = BackNotchesFor(kv.Value, pn);
+                while (left > 0) { int n = Math.Min(12, left); if (!b.StepBack(kv.Key, n)) break; left -= n; BackNotches += n; if (SettleMs > 0) Thread.Sleep(Math.Max(15, SettleMs / 4)); }
+            }
         }
         // grabs until two views in a row are the same (smooth scrolling has finished), at most ~0.8 s
         byte[] Settle(byte[] before)
@@ -232,7 +252,7 @@ namespace HallowCapture
     }
 
     // the real thing: a region of the screen and the window under its middle
-    public class WindowScrollTarget : IScrollTarget, IHorizontalScroll
+    public class WindowScrollTarget : IScrollTarget, IHorizontalScroll, IScrollBack
     {
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Native.POINT p);
         [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr wp, IntPtr lp);
@@ -280,13 +300,35 @@ namespace HallowCapture
             }
             return false;
         }
+        // 1.6: the same, the other way (up / left) - with the same method that scrolled it
+        public bool StepBack(string method, int notches)
+        {
+            int x = r.X + r.W / 2, y = r.Y + r.H / 2;
+            if (method == "wheel" || method == "lines")
+            {
+                if (target == IntPtr.Zero) return false;
+                var lp = new IntPtr(((y & 0xFFFF) << 16) | (x & 0xFFFF));
+                if (method == "wheel") for (int i = 0; i < notches; i++) PostMessage(target, across ? 0x020E : 0x020A, new IntPtr((across ? unchecked((short)-120) : 120) << 16), lp);   // left / up
+                else for (int i = 0; i < notches * 3; i++) PostMessage(target, across ? 0x0114 : 0x0115, IntPtr.Zero, IntPtr.Zero);   // SB_LINELEFT / SB_LINEUP
+                return true;
+            }
+            if (method == "input")
+            {
+                if (!movedCursor) { Native.GetCursorPos(out oldCursor); movedCursor = true; }
+                Native.SetCursorPos(x, y);
+                var inp = new MINPUT[notches];
+                for (int i = 0; i < notches; i++) inp[i] = across ? new MINPUT { type = 0, mouseData = -120, flags = 0x01000 } : new MINPUT { type = 0, mouseData = 120, flags = 0x0800 };
+                return SendInput((uint)notches, inp, Marshal.SizeOf(typeof(MINPUT))) == notches;
+            }
+            return false;
+        }
         public void Done() { if (movedCursor) Native.SetCursorPos(oldCursor.X, oldCursor.Y); }
     }
 
     // a made-up page for tests and test mode: a sticky header and footer, rows of "text", a scroll bar whose thumb moves
     // 1.5: Horizontal = the same page turned on its side - a wide page that scrolls right, a sticky first and last column, the scroll
     // bar along the bottom; W / H, Grab and Expected are then the turned pictures (View stays the upright page)
-    public class FakeScrollPage : IScrollTarget, IHorizontalScroll
+    public class FakeScrollPage : IScrollTarget, IHorizontalScroll, IScrollBack
     {
         public readonly byte[] Doc; public readonly int DocH, Header, Footer; readonly int w, h; int offset;
         public bool Horizontal { get; set; }
@@ -327,6 +369,15 @@ namespace HallowCapture
             Steps++;
             if (IgnoreWheel && method != "input") return true;   // accepted but nothing happens
             offset = Math.Min(MaxOffset, offset + notches * PxPerNotch); return true;
+        }
+        // 1.6: scrolls back up (clamped at the top); NoBack = like a target that can't (the page stays at the end)
+        public bool NoBack;
+        public int Offset { get { return offset; } set { offset = Math.Max(0, Math.Min(MaxOffset, value)); } }
+        public bool StepBack(string method, int notches)
+        {
+            if (NoBack) return false;
+            if (IgnoreWheel && method != "input") return true;
+            offset = Math.Max(0, offset - notches * PxPerNotch); return true;
         }
         public void Done() { }
         public byte[] Grab() { return Horizontal ? Stitcher.Transpose(View(offset), w, h) : View(offset); }

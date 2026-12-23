@@ -5,7 +5,8 @@
 #                        DPI manifest, 1.2: library scan / search, encrypted OCR index, lazy indexer, thumbnails off the UI thread,
 #                        Copy for Discord (JPG, MP4 / GIF re-encode), Hallow Paint button, 1.4: sound mixer / AAC (a made-up tone, never a
 #                        device), trim, GIF export and its estimate, highlight box / text label, Copy path, 1.5: quick cut (generated MP4s), sound
-#                        device picker (made-up device lists), column stitching (made-up wide pictures) - with a fake clipboard, a made-up screen
+#                        device picker (made-up device lists), column stitching (made-up wide pictures), 1.6: frame-exact quick cut,
+#                        device following (made-up sources), file comment, scroll back, excluded apps, other folders (made-up) - with a fake clipboard, a made-up screen
 #                        and a fake Recycle Bin, never the real ones)
 param([switch]$Tests)
 $ErrorActionPreference = 'Stop'

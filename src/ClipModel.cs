@@ -134,13 +134,38 @@ namespace HallowCapture
             return null;
         }
         // null = keep it; otherwise why it was skipped
-        public static string SkipReason(ClipSnapshot s, bool paused)
+        public static string SkipReason(ClipSnapshot s, bool paused) { return SkipReason(s, paused, null); }
+        // 1.6: `excluded` = the user's own list of apps whose copies are never kept (process names), on top of the password managers
+        public static string SkipReason(ClipSnapshot s, bool paused, IList<string> excluded)
         {
             if (paused) return "history is paused";
             if (s == null) return "nothing";
             var f = FormatReason(s); if (f != null) return f;
             if (IsSecretApp(s.Owner)) return "copied from a password manager";
+            if (IsExcluded(s.Owner, excluded)) return "copied from an app you excluded";
             return null;
+        }
+        // ---- 1.6: the user's list. Names are kept the way Windows' Task Manager shows the process: lower case, no folder, no .exe.
+        public const int MaxExcluded = 100;
+        public static string AppName(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return null;
+            var p = s.Trim().Trim('"').Trim();
+            try { if (p.IndexOfAny(new[] { '\\', '/' }) >= 0) p = System.IO.Path.GetFileName(p.TrimEnd('\\', '/')); } catch { }
+            p = p.ToLowerInvariant(); if (p.EndsWith(".exe")) p = p.Substring(0, p.Length - 4);
+            p = p.Trim(); if (p.Length == 0 || p.Length > 80 || p.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) return null;
+            return p;
+        }
+        public static List<string> CleanApps(IEnumerable<string> list)
+        {
+            var o = new List<string>(); if (list == null) return o;
+            foreach (var a in list) { var n = AppName(a); if (n != null && !o.Contains(n)) o.Add(n); if (o.Count >= MaxExcluded) break; }
+            return o;
+        }
+        public static bool IsExcluded(string process, IList<string> excluded)
+        {
+            if (excluded == null || excluded.Count == 0) return false;
+            var p = AppName(process); return p != null && excluded.Contains(p);
         }
 
         // ---- "looks like a password or code": one token, no spaces
@@ -334,6 +359,7 @@ namespace HallowCapture
         public readonly IClipboard Clip; public readonly ClipStore Store; readonly IPaster paster;
         public Func<bool> Paused = () => false;
         public Func<bool> Enabled = () => true;
+        public Func<IList<string>> Excluded = () => null;   // 1.6: the user's list of apps whose copies are never kept
         public string LastSkip;   // why the last change wasn't kept (for tests and the tooltip; never the content)
         uint ownSeq;
         public event Action Changed;
@@ -347,7 +373,7 @@ namespace HallowCapture
             if (!Enabled()) { LastSkip = "history is off"; return null; }
             if (Clip.Sequence == ownSeq && ownSeq != 0) { LastSkip = "our own paste"; return null; }
             var snap = Clip.Read(); if (snap == null) { LastSkip = "couldn't open the clipboard"; return null; }
-            var why = ClipPrivacy.SkipReason(snap, Paused()); if (why != null) { LastSkip = why; return null; }
+            var why = ClipPrivacy.SkipReason(snap, Paused(), Excluded()); if (why != null) { LastSkip = why; return null; }
             var it = Store.Add(snap);
             if (it == null) { LastSkip = "nothing to keep"; return null; }
             try { Store.Save(); } catch { }

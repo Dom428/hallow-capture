@@ -376,7 +376,7 @@ namespace HallowCapture
         [PreserveSig] int GetUINT64([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, out long v);
         void GetDouble();
         [PreserveSig] int GetGUID([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, out Guid v);
-        void GetStringLength(); void GetString(); void GetAllocatedString(); void GetBlobSize(); void GetBlob(); void GetAllocatedBlob(); void GetUnknown(); void SetItem(); void DeleteItem(); void DeleteAllItems();
+        void GetStringLength(); void GetString(); void GetAllocatedString(); [PreserveSig] int GetBlobSize([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, out int size); [PreserveSig] int GetBlob([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, IntPtr buf, int bufSize, out int size); void GetAllocatedBlob(); void GetUnknown(); void SetItem(); void DeleteItem(); void DeleteAllItems();
         void SetUINT32([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, int v);
         void SetUINT64([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, long v);
         void SetDouble();
@@ -391,7 +391,7 @@ namespace HallowCapture
         [PreserveSig] new int GetUINT64([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, out long v);
         new void GetDouble();
         [PreserveSig] new int GetGUID([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, out Guid v);
-        new void GetStringLength(); new void GetString(); new void GetAllocatedString(); new void GetBlobSize(); new void GetBlob(); new void GetAllocatedBlob(); new void GetUnknown(); new void SetItem(); new void DeleteItem(); new void DeleteAllItems();
+        new void GetStringLength(); new void GetString(); new void GetAllocatedString(); [PreserveSig] new int GetBlobSize([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, out int size); [PreserveSig] new int GetBlob([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, IntPtr buf, int bufSize, out int size); new void GetAllocatedBlob(); new void GetUnknown(); new void SetItem(); new void DeleteItem(); new void DeleteAllItems();
         new void SetUINT32([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, int v);
         new void SetUINT64([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, long v);
         new void SetDouble();
@@ -407,7 +407,7 @@ namespace HallowCapture
         [PreserveSig] new int GetUINT64([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, out long v);
         new void GetDouble();
         [PreserveSig] new int GetGUID([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, out Guid v);
-        new void GetStringLength(); new void GetString(); new void GetAllocatedString(); new void GetBlobSize(); new void GetBlob(); new void GetAllocatedBlob(); new void GetUnknown(); new void SetItem(); new void DeleteItem(); new void DeleteAllItems();
+        new void GetStringLength(); new void GetString(); new void GetAllocatedString(); [PreserveSig] new int GetBlobSize([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, out int size); [PreserveSig] new int GetBlob([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, IntPtr buf, int bufSize, out int size); new void GetAllocatedBlob(); new void GetUnknown(); new void SetItem(); new void DeleteItem(); new void DeleteAllItems();
         new void SetUINT32([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, int v);
         new void SetUINT64([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, long v);
         new void SetDouble();

@@ -68,12 +68,13 @@ namespace HallowCapture
             if (thumbs != null) thumbs.Cancel();
         }
 
+        public const string ReadOnlyNote = "That's in one of your other folders - Hallow Capture only shows those, it never changes or deletes them.";   // 1.6
         public LibraryHost MakeLibraryHost()
         {
             if (thumbs == null) thumbs = new ThumbLoader(ui);
             return new LibraryHost
             {
-                Items = () => Library.Scan(S.SaveFolderRoot),
+                Items = () => Library.ScanAll(S.SaveFolderRoot, S.LibraryFolders),   // 1.6: and the other folders, read only
                 OcrText = it => S.OcrSearch ? OcrIndexStore.Text(it) : null,
                 OcrOn = () => S.OcrSearch, SetOcr = SetOcrSearch, OcrStatus = OcrStatusText,
                 Thumb = (it, done) => thumbs.Request(it, done), CancelThumbs = () => thumbs.Cancel(),
@@ -88,15 +89,15 @@ namespace HallowCapture
                     catch (Exception e) { return "Couldn't copy it: " + e.Message; }
                 },
                 Folder = it => { try { Process.Start("explorer.exe", "/select,\"" + it.Path + "\""); return null; } catch (Exception e) { return e.Message; } },
-                Paint = it => HallowPaint.Launch(it.Path),
-                Trim = it => { OpenTrim(it.Path); return null; },   // 1.4
+                Paint = it => it.ReadOnly ? ReadOnlyNote : HallowPaint.Launch(it.Path),
+                Trim = it => { if (it.ReadOnly) return ReadOnlyNote; OpenTrim(it.Path); return null; },   // 1.4
                 PaintAvailable = () => HallowPaint.Find() != null,
                 Discord = (it, report) =>
                 {
                     if (it.Video) DiscordVideo(it.Path, report);
                     else { BitmapSource b = null; try { b = Img.Load(it.Path); } catch (Exception e) { report("Couldn't read it: " + e.Message); return; } DiscordImage(b, it.Path, report); }
                 },
-                Delete = it => { var err = Recycle(it.Path); if (err == null) { thumbs.Forget(it); if (S.OcrSearch) OcrIndexStore.Prune(Library.Scan(S.SaveFolderRoot)); } return err == null ? null : "Couldn't delete it: " + err; },
+                Delete = it => { if (it.ReadOnly) return ReadOnlyNote; var err = Recycle(it.Path); if (err == null) { thumbs.Forget(it); if (S.OcrSearch) OcrIndexStore.Prune(Library.Scan(S.SaveFolderRoot)); } return err == null ? null : "Couldn't delete it: " + err; },
                 Closed = () => { library = null; StopLibraryWork(); },
             };
         }

@@ -3,6 +3,36 @@
 A better screenshot tool and a private clipboard history for Windows 11 - part of the Hallow family. One small exe
 (.NET Framework 4.8, built with the C# compiler that ships with Windows), runs in the tray or in Hallow Hub's one Hallow icon.
 
+## What's new in 1.6
+
+- **Trim: frame-exact quick cut** - a **Frame-exact** switch next to **Quick cut** (on by default). A cut can only *start* on a
+  key frame, so the pictures from your start up to the next key frame are decoded and encoded again with Windows' own H.264
+  encoder (usually under 2 s of video), and everything from that key frame on - pictures and sound - is still copied as it is.
+  The end needs no key frame (Hallow Capture's recordings have no B-frames: every picture only looks back), so the cut starts and
+  ends exactly where you put the handles. The window says it before you save ("Quick cut keeps 0:03.2 – 0:41.0 exactly - only
+  0:03.2 – 0:04.0 is re-encoded"). The two parts can only be joined when the re-encoded pictures have the same H.264 settings
+  (sequence header) as the recording - true for Hallow Capture's own recordings; for other videos (or ones with B-frames) it
+  falls back to the 1.5 key-frame cut and says why. Switch it off for the 1.5 cut with no re-encoding at all.
+- **Recording follows the sound devices** - plug in a headset, switch the default device in Windows' sound settings, or unplug
+  the picked one, and the recording moves to the new default **without stopping** (Core Audio, looked at twice a second; an
+  unplugged device's error is caught and the default opened instead). If there's nothing to move to, that sound becomes
+  silence and the rest goes on. What happened is on the recording card and **in the file's own info** (Properties > Details >
+  Comments: "Hallow Capture - Sound: 0:12 system sound moved to Headset Earphone (USB Audio).").
+- **Scrolling capture scrolls back** - afterwards the page is put back where it was (the same scrolling, the other way, as far
+  as it moved - rounded up, so a page captured from the top ends at the top). **Scroll back to where it was afterwards** on the
+  Screenshots page (on).
+- **Clipboard history: never keep copies from these apps** - your own list on the Clipboard page, on top of the password
+  managers: type an app's name (as Task Manager shows it - `slack` or `slack.exe`, or paste its path), or click one of the apps
+  already in your history; **x** removes it. Also in the history popup's right-click menu: **Never keep copies from ...**.
+  Copies already kept stay until you delete them.
+- **Library: other folders, read only** - **Also show these folders** on the Screenshots page (Add folder..., or **Add
+  Pictures\Screenshots** in one click; up to 10). Their pictures and recordings show with your captures, month by month, with a
+  small folder badge and an **Other folders** chip to see only them. Open, Copy, Copy for Discord and Show in folder work; Delete,
+  Trim and Edit aren't offered (and are refused) - nothing in them is ever changed. An old save folder's `yyyy-MM` folders are
+  read too, never deeper. Text search reads only your captures folder.
+- Same everything else: every 1.5 setting, key, pipe command, menu id and status.json field is unchanged; 1.5 settings files load
+  with scroll back on and empty lists.
+
 ## What's new in 1.5
 
 - **Trim: quick cut, without re-encoding** - a **Quick cut - no re-encoding** switch in the Trim / GIF window (MP4 recordings).
@@ -285,8 +315,8 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
 
 ## Honest limits
 
-- **Library (1.2)**: it lists only what's in `<save folder>\yyyy-MM\` (where Hallow Capture saves) - not older save folders you
-  moved away from, nor sub-folders. A month with many hundreds of captures builds all its tiles at once (thumbnails still come in
+- **Library (1.2)**: it lists what's in `<save folder>\yyyy-MM\` (where Hallow Capture saves) and, 1.6, the other folders you add
+  (read only) - not sub-folders. A month with many hundreds of captures builds all its tiles at once (thumbnails still come in
   the background). Text search only finds what Windows' OCR can read, and reads big libraries slowly on purpose (only while the
   library is open, one picture at a time); very long scrolling captures are read at OCR's maximum size, so tiny text in them can be
   missed. It was tried with made-up captures and on this PC's OCR language only.
@@ -303,7 +333,8 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
   Elevated (admin) windows don't take input from a normal app. Pages that change while scrolling (animations, videos, lazy-loading
   that shifts content, "sticky" bars that appear only after scrolling starts) can stitch badly or stop early ("the views no longer
   overlapped" - everything up to there is kept). Pages made of identical repeating rows can, rarely, stitch at the wrong place.
-  It scrolls the window down (or right, 1.5) and leaves it there. Long pictures stop at 20 000 px (wide ones at 20 000 px wide).
+  It scrolls the window down (or right, 1.5) and, 1.6, back again afterwards by the same scrolling - apps that load more as you
+  scroll, or that scroll by a different amount on the way back, can end up a little away from where they were. Long pictures stop at 20 000 px (wide ones at 20 000 px wide).
   **Horizontal (1.5)** depends even more on the app: many apps ignore sideways wheel messages, and some only scroll sideways with
   Shift + wheel (which isn't sent) - then it falls back to real sideways wheel input, which not every app takes either. A sticky
   column on the right edge is kept once at the end, like a footer. The column stitching was tested on made-up pictures only.
@@ -311,7 +342,8 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
   skip frames. GIF has 256 colours per frame, so photos and gradients band - use MP4 for those. Exclusive full-screen games are
   never recorded (use Hallow Clips). DRM-protected video shows black, like in any screenshot.
 - **Sound (1.4)** records the **default** speakers / microphone at the time the recording starts - or, 1.5, the ones you
-  picked (switching devices mid-way isn't followed); with more than two speaker channels only front left / right are kept. It was built and tested with a
+  picked; 1.6 follows a new default device or an unplugged one mid-way (moving takes a moment - a few tenths of a second of
+  sound can be lost at the switch); with more than two speaker channels only front left / right are kept. It was built and tested with a
   made-up tone through the same mixer, AAC encoder and file (tests never open a real device), so the real-device part (WASAPI
   loopback and microphone) is **not verified on real hardware here** - if a device won't open, the recording carries on
   without it and the card says which. Apps that protect their audio (some DRM players) give silence in loopback.
@@ -325,6 +357,14 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
   to the nearest AAC frame. Tested on MP4s generated by the tests (with and without sound), not on other apps' files.
 - **Sound device picker (1.5)**: the list and the device ids come from Windows; the tests use made-up device lists and never
   ask Windows or open a device, so picking a real device is **not verified on real hardware here**.
+- **Following devices and the file's comment (1.6)**: the switch was tested with made-up sources that pretend to switch or go away
+  (no device is opened), so following a real headset is **not verified on real hardware here**. The comment goes through Windows'
+  property system (tested on generated MP4s); a file another app has open may not take it - the card still says it.
+- **Frame-exact quick cut (1.6)** re-encodes up to the next key frame, so those pictures (usually under 2 s) are a fresh encode at
+  the recording's own settings, not bit-for-bit the original. It only joins when the H.264 settings match, which was tested on
+  MP4s generated by the tests; other apps' MP4s fall back to the key-frame cut (said in the window and the message).
+- **Other folders (1.6)**: up to 10 folders, 5 000 files each (the newest); only their own files and `yyyy-MM` folders, never
+  deeper. Tested on made-up folders.
 - **Quick redact** only finds what Windows' OCR can read (small, stylised or low-contrast text may be missed) - check the preview
   and use Blur / Pixelate for anything else. It's tuned for e-mail addresses, phone numbers and 6+ digit numbers; names and
   street addresses aren't detected.
@@ -361,6 +401,10 @@ every file they write. 1.2: the library is tested on generated pictures and vide
 1.5: the quick cut runs on MP4s generated in the test folder (checked byte for byte against the recording's key frame, the
 recording's checksum unchanged), the device picker on made-up device lists (Windows' list is never read in tests or `--snap`),
 and the column stitcher on made-up wide pictures and a made-up page turned on its side.
+ 1.6: the frame-exact cut on generated MP4s (54 pictures from 3.2 s, the copied part checked against the recording, the fallback
+forced by making the two parts look different), device following with made-up sources that switch or go away, the file comment on
+generated MP4s, scroll back on the made-up page, the excluded apps on the in-memory clipboard, and other folders on made-up folders
+in the test folder (never Pictures\Screenshots itself).
 1.4: sound is tested with a made-up tone source (`ToneSource`) through the real mixer, AAC encoder and MP4 - no audio device is
 ever opened (test-mode recordings with sound use the tone too); trim, GIF export and the estimate run on generated MP4 / GIF files
 in the test folder; the trim window, the Stop bars and the cards are built with made-up hosts and never shown.

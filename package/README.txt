@@ -1,9 +1,22 @@
-HALLOW CAPTURE 1.5 - screenshots, screen recordings and a private clipboard history for Windows 11
+HALLOW CAPTURE 1.6 - screenshots, screen recordings and a private clipboard history for Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+NEW IN 1.6
+- Trim: the quick cut is frame-exact - it starts and ends exactly where you put the handles. Only the bit from your start to the
+  next key frame (under 2 s) is re-encoded; the rest is still copied as it is. Videos it can't join fall back to the 1.5 cut and
+  say why. A "Frame-exact" switch turns it off.
+- Recording follows your sound devices: plug in a headset or switch the default and it moves over without stopping (an unplugged
+  one too). What happened is on the card and in the file's own info (Properties > Details > Comments).
+- Scrolling capture scrolls the page back to where it was afterwards (Screenshots page, on).
+- Clipboard history: your own list of apps whose copies are never kept (Clipboard page, or right-click an item in the history).
+  Password managers are still always left out.
+- Library: also show other folders, read only - an old save folder or Pictures\Screenshots (Screenshots page > Library). Nothing
+  in them is ever edited, trimmed or deleted.
+- Nothing is ever uploaded - everything stays on this PC.
 
 NEW IN 1.5
 - Trim: a quick cut without re-encoding (MP4) - the video and sound are copied as they are, so it's quick and nothing is lost.
