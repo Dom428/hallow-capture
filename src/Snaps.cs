@@ -16,6 +16,7 @@ namespace HallowCapture
         {
             Directory.CreateDirectory(dir);
             Hotkeys.PrintScreenOpensSnipping = () => true;
+            OcrLanguages.Source = SnapLanguages; OcrLanguages.DefaultSource = () => SnapLanguages()[0];   // 1.7: made-up OCR languages, never this PC's
             foreach (var light in new[] { false, true })
             {
                 Look.IsLight = light; Accent.Hex = Accent.Own; Program.LoadTheme(app);
@@ -62,6 +63,7 @@ namespace HallowCapture
                 Snaps14(dir, look, desk);
                 Snaps15(dir, look, desk, c);
                 Snaps16(dir, look, desk, c);
+                Snaps17(dir, look, c);
 
                 // 1.2: the card with Edit in Hallow Paint (Paint made to look installed - nothing is started), and the library
                 HallowPaint.ExeOverride = @"C:\Users\you\AppData\Local\Programs\Hallow Paint\HallowPaint.exe"; HallowPaint.Exists = p => true;
@@ -179,7 +181,8 @@ namespace HallowCapture
         }
         // a made-up picture with an e-mail address, a phone number and an order number on it (for the quick redact snapshot)
         static readonly string[] redactLines = { "Order confirmation", "Customer: anna.berg@example.com", "Phone: +46 70 123 45 67", "Order no. 4471 2093 8812", "Delivered 2026-11-28 at 14:30" };
-        static BitmapSource RedactPicture()
+        static BitmapSource RedactPicture() { return RedactPicture(redactLines); }
+        static BitmapSource RedactPicture(string[] redactLines)
         {
             var dv = new DrawingVisual();
             using (var dc = dv.RenderOpen())
@@ -194,6 +197,12 @@ namespace HallowCapture
         // where those words are (measured the same way they were drawn), run through the real matcher
         static List<RedactHit> RedactBoxes()
         {
+            var hits = RedactBoxes(redactLines, null);
+            if (hits.Count > 2) hits[2].On = false;   // one switched off, to show both looks
+            return hits;
+        }
+        static List<RedactHit> RedactBoxes(string[] redactLines, List<string> own)
+        {
             var lines = new List<OcrLineBox>();
             for (int i = 1; i < redactLines.Length; i++)
             {
@@ -205,9 +214,7 @@ namespace HallowCapture
                 }
                 lines.Add(l);
             }
-            var hits = Redactor.Find(lines, 900, 520);
-            if (hits.Count > 2) hits[2].On = false;   // one switched off, to show both looks
-            return hits;
+            return Redactor.Find(lines, own, 900, 520);
         }
 
         static void Demo(EditorWindow ed, string tool)
@@ -334,6 +341,29 @@ namespace HallowCapture
             var rc = new RecordingCard(@"C:\Users\you\Hallow Captures\2026-12\Recording 2026-12-22 18-02-41.mp4", desk.Grab(new PxRect(300, 120, 640, 360)), 42400, 9640000,
                 "Sound: 0:12 system sound moved to Headset Earphone (USB Audio). Saved to 2026-12\\Recording 2026-12-22 18-02-41.mp4");
             Snap.Save(rc, Path.Combine(dir, "record-card-moved-" + look + ".png"), CardSnapW, 0); rc.Close();
+        }
+
+        // ---- 1.7: the OCR language and your own words (made-up languages, words and pictures only)
+        static List<OcrLang> SnapLanguages() { return new List<OcrLang> { new OcrLang { Tag = "en-US", Name = "English (United States)" }, new OcrLang { Tag = "de-DE", Name = "German (Germany)" }, new OcrLang { Tag = "sv-SE", Name = "Swedish (Sweden)" } }; }
+        static void Snaps17(string dir, string look, Controller c)
+        {
+            var s = c.S; s.OcrSearch = true; c.SetOcrLanguage("sv-SE", "Swedish (Sweden)");
+            for (int i = 0; i < 12; i++) c.OcrIndexStore.Put(Library.Item(@"C:\Users\you\Hallow Captures\2026-12\Capture " + i + ".png", 100, new DateTime(2026, 12, 1)), "made up", "en-US");
+            foreach (var w in new[] { "Maddie Fernwhistle", "12 Juniper Lane", "NightOwl_77" }) c.Words.Add(w);
+            var mw = new MainWindow(c); mw.Refresh(); mw.Page = "screenshots"; mw.FitTo(860);
+            Snap.Save(mw, Path.Combine(dir, "main-reading-" + look + ".png"), 860, 0);
+            c.ReadLibraryAgain(); mw.Page = "screenshots"; mw.WordsShown = true; mw.FitTo(640);
+            Snap.Save(mw, Path.Combine(dir, "main-narrow-reading-" + look + ".png"), 640, 0);
+            c.KeepLibraryText(); c.SetOcrLanguage("fi-FI", "Finnish (Finland)"); mw.Page = "screenshots"; mw.AddWord("ab"); mw.FitTo(860);
+            Snap.Save(mw, Path.Combine(dir, "main-reading-gone-" + look + ".png"), 860, 0); mw.CloseForReal();
+
+            var lines = new[] { "Order confirmation", "Customer: Maddie Fernwhistle", "E-mail: maddie@example.com", "Deliver to 12 Juniper Lane, Mapleton", "Player name: xX_NightOwl_77_Xx" };
+            var ed = new EditorWindow(RedactPicture(lines), null); ed.ReadNote = () => c.RedactNote;
+            ed.ShowRedact(RedactBoxes(lines, c.Words.Items)); Snap.Save(ed, Path.Combine(dir, "editor-own-words-" + look + ".png"), 1100, 720);
+            ed.FitTo(880); Snap.Save(ed, Path.Combine(dir, "editor-own-words-narrow-" + look + ".png"), 880, 560); ed.Close();
+            var none = new EditorWindow(RedactPicture(new[] { "Nothing private here" }), null); none.ShowRedact(new List<RedactHit>()); none.FitTo(880);
+            Snap.Save(none, Path.Combine(dir, "editor-nothing-found-" + look + ".png"), 880, 560); none.Close();
+            s.OcrSearch = false; c.SetOcrLanguage(null, null); foreach (var w in c.Words.Items.ToList()) c.Words.Remove(w);
         }
 
         // ---- 1.4: the wider cards, the recording bar with a length and sound, the scrolling capture's Stop bar, the trim window

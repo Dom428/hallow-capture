@@ -161,19 +161,34 @@ namespace HallowCapture
         static readonly byte[] Entropy = Encoding.UTF8.GetBytes("HallowCapture.library-ocr.v1");
         public readonly string File;
         readonly Dictionary<string, string> map = new Dictionary<string, string>();
-        readonly object gate = new object();
+        // 1.7: the language each text was read in (none = a 1.6 index: Windows' own), and the pictures to read again
+        readonly Dictionary<string, string> lang = new Dictionary<string, string>();
+        readonly HashSet<string> again = new HashSet<string>();
+        readonly object gate = new object(), saving = new object();
         public OcrIndex(string file) { File = file; }
         public static string DefaultFile { get { return System.IO.Path.Combine(Paths.Dir, "library", "ocr.bin"); } }
 
         public int Count { get { lock (gate) return map.Count; } }
         public bool Has(LibItem it) { lock (gate) return map.ContainsKey(it.Key); }
         public string Text(LibItem it) { string t; lock (gate) return map.TryGetValue(it.Key, out t) ? t : null; }
-        public void Put(LibItem it, string text) { lock (gate) map[it.Key] = text ?? ""; }
+        public void Put(LibItem it, string text) { Put(it, text, null); }
+        public void Put(LibItem it, string text, string language)
+        {
+            lock (gate) { map[it.Key] = text ?? ""; again.Remove(it.Key); if (string.IsNullOrEmpty(language)) lang.Remove(it.Key); else lang[it.Key] = language; }
+        }
+        // 1.7: another OCR language was picked - nothing is thrown away: how many were read in another one, and (when asked to) read again
+        bool Other(string key, string now, string def) { string l; return !again.Contains(key) && !OcrLanguages.Same(lang.TryGetValue(key, out l) ? l : def, now); }
+        public int Others(string now, string def) { lock (gate) return map.Keys.Count(k => Other(k, now, def)); }
+        public void MarkOthers(string now, string def) { lock (gate) foreach (var k in map.Keys.Where(k => Other(k, now, def)).ToList()) again.Add(k); }
+        public void Unmark() { lock (gate) again.Clear(); }
+        public void KeepOld(LibItem it) { lock (gate) again.Remove(it.Key); }
+        public int Waiting { get { lock (gate) return again.Count; } }
+        public bool Todo(LibItem it) { lock (gate) return !map.ContainsKey(it.Key) || again.Contains(it.Key); }
         // entries for files that are gone (or changed) are dropped
         public int Prune(IEnumerable<LibItem> existing)
         {
             var keep = new HashSet<string>(existing.Select(i => i.Key));
-            lock (gate) { var gone = map.Keys.Where(k => !keep.Contains(k)).ToList(); foreach (var k in gone) map.Remove(k); return gone.Count; }
+            lock (gate) { var gone = map.Keys.Where(k => !keep.Contains(k)).ToList(); foreach (var k in gone) { map.Remove(k); lang.Remove(k); again.Remove(k); } return gone.Count; }
         }
         public static byte[] Protect(byte[] plain) { return ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser); }
         public static byte[] Unprotect(byte[] data) { return ProtectedData.Unprotect(data, Entropy, DataProtectionScope.CurrentUser); }
@@ -181,7 +196,7 @@ namespace HallowCapture
         {
             lock (gate)
             {
-                map.Clear();
+                map.Clear(); lang.Clear(); again.Clear();
                 if (!System.IO.File.Exists(File)) return;
                 try
                 {
@@ -190,12 +205,19 @@ namespace HallowCapture
                         if (r.ReadString() != "HCOCR1") return;
                         int n = r.ReadInt32();
                         for (int i = 0; i < n; i++) { var k = r.ReadString(); var t = r.ReadString(); map[k] = t; }
+                        // 1.7's part comes after everything 1.6 reads, so either version can open the other's file
+                        if (r.BaseStream.Position < r.BaseStream.Length && r.ReadString() == "LANG1")
+                        {
+                            n = r.ReadInt32(); for (int i = 0; i < n; i++) { var k = r.ReadString(); lang[k] = r.ReadString(); }
+                            n = r.ReadInt32(); for (int i = 0; i < n; i++) again.Add(r.ReadString());
+                        }
                     }
                 }
-                catch { map.Clear(); }   // another user's / a broken file: start again (it's only an index)
+                catch { map.Clear(); lang.Clear(); again.Clear(); }   // another user's / a broken file: start again (it's only an index)
             }
         }
-        public void Save()
+        public void Save() { lock (saving) SaveNow(); }   // 1.7: the reader's thread and the window can both save
+        void SaveNow()
         {
             byte[] data;
             lock (gate)
@@ -205,6 +227,8 @@ namespace HallowCapture
                 {
                     w.Write("HCOCR1"); w.Write(map.Count);
                     foreach (var kv in map) { w.Write(kv.Key); w.Write(kv.Value ?? ""); }
+                    w.Write("LANG1"); w.Write(lang.Count); foreach (var kv in lang) { w.Write(kv.Key); w.Write(kv.Value); }
+                    w.Write(again.Count); foreach (var k in again) w.Write(k);
                     w.Flush(); data = Protect(ms.ToArray());
                 }
             }
@@ -215,7 +239,7 @@ namespace HallowCapture
         // turning text search off deletes the index (the file, by name)
         public void Delete()
         {
-            lock (gate) map.Clear();
+            lock (gate) { map.Clear(); lang.Clear(); again.Clear(); }
             try { if (System.IO.File.Exists(File)) System.IO.File.Delete(File); } catch { }
             try { if (System.IO.File.Exists(File + ".tmp")) System.IO.File.Delete(File + ".tmp"); } catch { }
         }
@@ -226,6 +250,7 @@ namespace HallowCapture
     public class OcrIndexer
     {
         public Func<BitmapSource, string> Read = Ocr.Read;
+        public string Language;             // 1.7: what the last Read was read in (Read sets it, on the worker thread)
         public Func<string, BitmapSource> Load = Img.Load;
         public Func<bool> Pause = () => false;
         public int PauseMs = 2000, SaveEvery = 10;
@@ -238,7 +263,7 @@ namespace HallowCapture
 
         public static List<LibItem> Todo(IEnumerable<LibItem> items, OcrIndex index)
         {
-            return items.Where(i => i.Picture && !index.Has(i)).OrderByDescending(i => i.Time).ToList();
+            return items.Where(i => i.Picture && index.Todo(i)).OrderBy(i => index.Has(i)).ThenByDescending(i => i.Time).ToList();   // 1.7: new ones first, then the ones to read again
         }
         public void Start(IEnumerable<LibItem> items, OcrIndex index)
         {
@@ -254,11 +279,13 @@ namespace HallowCapture
                     {
                         while (!stop && Pause()) Thread.Sleep(PauseMs);
                         if (stop) break;
+                        if (!index.Todo(it)) continue;   // 1.7: "keep the old text" was picked meanwhile
                         string text;
                         try { text = Read(Load(it.Path)); }
                         catch (InvalidOperationException e) { Error = e.Message; break; }   // no OCR language: nothing more can be read
-                        catch { text = ""; }                                                 // an unreadable file: not tried again until it changes
-                        index.Put(it, text); n++;
+                        catch { text = index.Has(it) ? null : ""; }                          // an unreadable file: not tried again until it changes
+                        if (text == null) index.KeepOld(it); else index.Put(it, text, Language);   // 1.7: reading again failed - the old text stays
+                        n++;
                         if (Progress != null) Progress(n, todo.Count);
                         if (n % SaveEvery == 0) try { index.Save(); } catch { }
                     }

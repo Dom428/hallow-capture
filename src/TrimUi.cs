@@ -70,8 +70,8 @@ namespace HallowCapture
             // bottom: the actions, the message, the range
             var actions = new DockPanel { Margin = new Thickness(20, 6, 20, 16), LastChildFill = false };
             var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            videoPill = new RadioButton { Content = "Video", Style = Ui.St("Pill"), GroupName = "trimkind", IsChecked = true, Margin = new Thickness(0, 0, 4, 0), ToolTip = "Keep the part as a " + info.Ext.ToUpperInvariant() + (info.Sound ? ", with its sound" : "") };
-            gifPill = new RadioButton { Content = "GIF", Style = Ui.St("Pill"), GroupName = "trimkind", Margin = new Thickness(0, 0, 12, 0), ToolTip = "Make a GIF of the part (no sound)" };
+            videoPill = new SwitchRadio { Content = "Video", Style = Ui.St("Pill"), GroupName = "trimkind", IsChecked = true, Margin = new Thickness(0, 0, 4, 0), ToolTip = "Keep the part as a " + info.Ext.ToUpperInvariant() + (info.Sound ? ", with its sound" : "") };
+            gifPill = new SwitchRadio { Content = "GIF", Style = Ui.St("Pill"), GroupName = "trimkind", Margin = new Thickness(0, 0, 12, 0), ToolTip = "Make a GIF of the part (no sound)" };
             videoPill.Checked += (s, e) => KindChanged(); gifPill.Checked += (s, e) => KindChanged();
             left.Children.Add(videoPill); left.Children.Add(gifPill);
             gifOpts = new StackPanel { Orientation = Orientation.Horizontal };

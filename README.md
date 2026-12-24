@@ -3,6 +3,30 @@
 A better screenshot tool and a private clipboard history for Windows 11 - part of the Hallow family. One small exe
 (.NET Framework 4.8, built with the C# compiler that ships with Windows), runs in the tray or in Hallow Hub's one Hallow icon.
 
+## What's new in 1.7
+
+- **OCR language** - **Reading text (OCR) > Language** on the Screenshots page picks which of the OCR languages **Windows already
+  has** reads text. **Same as Windows** stays first and is what's used until you pick another. It's used everywhere text is read:
+  copying text (card and region), hiding e-mails and numbers in the editor, and the library's text search. To get another
+  language: Windows Settings > Time & language > Language & region > **Add a language** (Windows brings its text recognition along
+  for most of them) - Hallow Capture only lists what's there and installs nothing. If Windows no longer has the one you picked,
+  text is read in Windows' own language instead and one line says so (settings page, card, editor, library).
+- **Changing the language keeps the library's text** - the encrypted text index stays and can still be searched. The page only
+  offers **Read them again** for pictures read in another language; then they're read a few at a time while the library is open
+  (new pictures first), each old text stays until the new one is there, and **Keep the old text** stops it.
+- **Hide my own words** - a private list on the Screenshots page: your name, street, e-mail, player name... **Hide e-mails /
+  numbers** in the editor covers them along with what it already finds, in the same preview. Capitals, accents and spaces don't
+  matter, and a phrase is found when OCR splits it up, runs it together, breaks it over two lines or mixes up 1 / l / i and 0 / o.
+  Entries under 3 letters or digits are refused (2 for Chinese, Japanese and Korean), and ones of 3 or 4 only count as a whole
+  word ("Ida" isn't covered in "Friday"). The list is **encrypted with DPAPI** for your Windows account
+  (`%APPDATA%\HallowCapture\redact\words.bin`, its own entropy, like the history), never in settings.json, status.json, the pipe or
+  crash reports, and hidden on the page until you press **Show them**.
+- The editor now says it every time: reading text can miss things - **check the picture before you share it**.
+- Chinese and Japanese text is copied and searched without the spaces Windows' OCR puts between the characters.
+- Switches, tabs and option buttons work for screen readers and other accessibility tools.
+- Same everything else: every 1.6 key, pipe command, menu id and status.json field is unchanged; 1.6 settings files and text
+  indexes load as they are.
+
 ## What's new in 1.6
 
 - **Trim: frame-exact quick cut** - a **Frame-exact** switch next to **Quick cut** (on by default). A cut can only *start* on a
@@ -196,12 +220,12 @@ A better screenshot tool and a private clipboard history for Windows 11 - part o
   Press the record key again or Stop to finish. The card has Play, Show in folder, Copy file, Copy path, Delete, **Trim / GIF**
   and Copy for Discord.
 - **Editor** - crop, arrow, rectangle, highlight box, highlighter, text, text label, numbered step markers, blur and pixelate, six colours, undo / redo,
-  copy, save, save as, pin, and **Hide e-mails / numbers** (quick redact, above). Keys: C A R M H T L N B P for the tools, Ctrl+Z / Ctrl+Y, Ctrl+C, Ctrl+S.
+  copy, save, save as, pin, and **Hide e-mails / numbers** (quick redact, above; 1.7: your own words too). Keys: C A R M H T L N B P for the tools, Ctrl+Z / Ctrl+Y, Ctrl+C, Ctrl+S.
   Blur and pixelate change the pixels themselves (each block becomes its average; blur pixelates first and then smooths), so the
   saved PNG has no way back. **Save** writes over the capture file, so the hidden parts are gone from disk too.
 - **Pin** - an always-on-top borderless picture: drag it, scroll to zoom, Esc or double-click closes, right-click to copy.
 - **OCR** - from the card, or "Copy text from a region": Windows' own OCR (`Windows.Media.Ocr` through WinRT, in your Windows
-  display languages), on this PC only. The text goes to the clipboard.
+  display language or the installed one you pick - 1.7), on this PC only. The text goes to the clipboard.
 - **Colour picker** - click any pixel to copy `#RRGGBB` (or press C in the loupe).
 
 ### The save folder and Ransomware protection
@@ -320,6 +344,10 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
   the background). Text search only finds what Windows' OCR can read, and reads big libraries slowly on purpose (only while the
   library is open, one picture at a time); very long scrolling captures are read at OCR's maximum size, so tiny text in them can be
   missed. It was tried with made-up captures and on this PC's OCR language only.
+- **OCR language (1.7)**: only English is installed on the PC it was built on, so really reading another language is **not verified
+  here** - picking, falling back and reading again were tested with made-up language lists and Windows' English engine.
+- **Your own words (1.7)** are only covered when OCR reads them well enough: a misread letter (other than 1 / l / i and 0 / o), small,
+  stylised or faint text can hide one from the search. Always look at the picture before you share it.
 - **Copy for Discord (1.2)**: the limits are Discord's current ones (10 MB free, 50 MB Nitro Basic, 25 MB for older plans) - if
   Discord changes them, pick the closest. Very long, busy recordings may not fit 10 MB even at 180 px high; then it says so instead
   of making something unwatchable. Re-encoding takes a few seconds to about a minute for 60 s of 1080p. Pictures with transparent
@@ -367,11 +395,11 @@ Ctrl+Alt+key that types a character on your keyboard layout (AltGr). Keys anothe
   deeper. Tested on made-up folders.
 - **Quick redact** only finds what Windows' OCR can read (small, stylised or low-contrast text may be missed) - check the preview
   and use Blur / Pixelate for anything else. It's tuned for e-mail addresses, phone numbers and 6+ digit numbers; names and
-  street addresses aren't detected.
+  street addresses are only found when they're in your own list (1.7).
 - Window capture uses `PrintWindow`; a few apps (some games, protected video) draw nothing there - then the frozen picture of the
   window's area is used, which includes anything on top of it. WPF windows that are entirely off-screen render nothing.
 - Exclusive full-screen games can't be captured by any desktop screenshot tool reliably - use Hallow Clips' Ctrl+Alt+P.
-- OCR needs a Windows display language with OCR installed (most are); handwriting and stylised text read poorly.
+- OCR needs a Windows language with OCR installed (most have it); handwriting and stylised text read poorly.
 - WebP is offered only when Windows has a WebP encoder installed (most PCs don't: Windows ships a WebP decoder only).
 - Clipboard history reads what apps put on the clipboard as text, RTF, HTML, files or pictures; other formats (e.g. Office's own
   shapes) are kept only as their text or picture form. Delayed-rendered data some apps provide is read once when copied.
@@ -405,6 +433,8 @@ and the column stitcher on made-up wide pictures and a made-up page turned on it
 forced by making the two parts look different), device following with made-up sources that switch or go away, the file comment on
 generated MP4s, scroll back on the made-up page, the excluded apps on the in-memory clipboard, and other folders on made-up folders
 in the test folder (never Pictures\Screenshots itself).
+1.7: the language picker on made-up language lists (Windows' own engine only reads pictures drawn by the tests), reading again on a
+made-up index, and own words that are all made up, in the test folder (every file there is searched to check none is readable).
 1.4: sound is tested with a made-up tone source (`ToneSource`) through the real mixer, AAC encoder and MP4 - no audio device is
 ever opened (test-mode recordings with sound use the tone too); trim, GIF export and the estimate run on generated MP4 / GIF files
 in the test folder; the trim window, the Stop bars and the cards are built with made-up hosts and never shown.

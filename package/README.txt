@@ -1,9 +1,22 @@
-HALLOW CAPTURE 1.6 - screenshots, screen recordings and a private clipboard history for Windows 11
+HALLOW CAPTURE 1.7 - screenshots, screen recordings and a private clipboard history for Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+WHAT'S NEW IN 1.7
+- Pick the language text is read in (Screenshots page > Reading text): any OCR language Windows already has. It's used for
+  copying text, hiding e-mails and numbers, and the library's text search. To get another one: Windows Settings > Time &
+  language > Language & region > Add a language. Hallow Capture doesn't install anything. If the one you picked is removed
+  from Windows, Windows' own language is used and Hallow Capture says so.
+- Changing the language keeps the text your library has already read. You can have the old pictures read again if you like.
+- Hide my own words (Screenshots page): a private list - your name, street, e-mail, player name... - that "Hide e-mails /
+  numbers" in the editor covers too. Encrypted for your Windows account, and hidden on the page until you ask to see it.
+- Reading text can miss things: always check the picture before you share it. The editor now says so every time.
+- Chinese and Japanese text is copied without the extra spaces between the characters.
+- Switches, tabs and option buttons work for screen readers and other accessibility tools.
+- Nothing is ever uploaded - everything stays on this PC.
 
 NEW IN 1.6
 - Trim: the quick cut is frame-exact - it starts and ends exactly where you put the handles. Only the bit from your start to the
@@ -95,7 +108,7 @@ SCREENSHOTS
   A card shows bottom-right: Copy, Save as, Edit, Pin, Copy path, OCR (copy the text in it), Delete (Recycle Bin).
 - Editor: crop, arrow, rectangle, highlight box, highlighter, text, text label, numbered steps, blur and pixelate (permanent
   in the saved picture),
-  hide e-mails / numbers, undo / redo. Save replaces the capture file, so hidden parts are gone from it too.
+  hide e-mails / numbers / your own words, undo / redo. Save replaces the capture file, so hidden parts are gone from it too.
 - Pin: the picture stays on top - drag it, scroll to zoom, Esc closes.
 - Games: no overlay or card ever opens over a full-screen game (it would take focus). A region or window key takes that screen
   quietly instead. In exclusive full screen Windows may give a black picture - Hallow Clips' Ctrl+Alt+P works inside games.
@@ -122,5 +135,6 @@ Hallow Guard's Allow helper (Ransomware page) can allow it, or keep the default 
 
 UNINSTALL
 Windows Settings > Apps > Hallow Capture > Uninstall. Your clipboard history is deleted; your captures folder stays.
+Your own words go too, unless you choose to keep your settings.
 
 Icons: Font Awesome Free by Fonticons, Inc. (CC BY 4.0) - see FontAwesome-LICENSE.txt.

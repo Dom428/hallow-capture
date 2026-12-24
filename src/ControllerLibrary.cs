@@ -34,7 +34,7 @@ namespace HallowCapture
             catch (Exception e) { return e.Message; }
         }
 
-        public OcrIndex OcrIndexStore { get { if (ocrIndex == null) { ocrIndex = new OcrIndex(OcrIndex.DefaultFile); if (S.OcrSearch) ocrIndex.Load(); } return ocrIndex; } }
+        public OcrIndex OcrIndexStore { get { if (ocrIndex == null) { ocrIndex = new OcrIndex(SnapMode ? Path.Combine(Path.GetTempPath(), "HallowCaptureSnapNeverWritten", "ocr.bin") : OcrIndex.DefaultFile); if (S.OcrSearch) ocrIndex.Load(); } return ocrIndex; } }
         public void SetOcrSearch(bool on)
         {
             S.OcrSearch = on; S.Save(); WriteStatus(false);
@@ -46,8 +46,11 @@ namespace HallowCapture
         {
             var pics = library == null ? 0 : Library.Scan(S.SaveFolderRoot).Count(i => i.Picture);
             if (indexer != null && indexer.Error != null) return "Text search isn't available on this PC. Details: Windows' OCR: " + indexer.Error;
-            if (indexer != null && indexer.Running) return "Reading the text in your pictures on this PC: " + ocrDone + " of " + ocrTotal + " (a few at a time, paused during games). Stored encrypted.";
-            return "On - " + OcrIndexStore.Count + " of " + pics + " pictures read on this PC. Stored encrypted for your Windows account; turning it off deletes it.";
+            var gone = OcrNote; var tail = gone == null ? "" : " " + gone;   // 1.7
+            if (indexer != null && indexer.Running) return "Reading the text in your pictures on this PC: " + ocrDone + " of " + ocrTotal + " (a few at a time, paused during games). Stored encrypted." + tail;
+            int others = OcrOthers;
+            if (others > 0) tail += " " + others + (others == 1 ? " was" : " were") + " read in another language - Hallow Capture's Screenshots page can read " + (others == 1 ? "it" : "them") + " again.";
+            return "On - " + OcrIndexStore.Count + " of " + pics + " pictures read on this PC. Stored encrypted for your Windows account; turning it off deletes it." + tail;
         }
         void StartIndexing()
         {
@@ -57,9 +60,10 @@ namespace HallowCapture
             OcrIndexStore.Prune(items);
             indexer = new OcrIndexer { Pause = () => !Paths.TestMode && Games.FullscreenOn };
             var mine = indexer;
+            mine.Read = b => { string used; var text = Ocr.Read(b, out used); mine.Language = used; return text; };   // 1.7: in the picked language
             ocrDone = 0; ocrTotal = OcrIndexer.Todo(items, OcrIndexStore).Count;
             indexer.Progress = (d, t) => { ocrDone = d; ocrTotal = t; if (d % 5 == 0 || d == t) ui.BeginInvoke(new Action(() => { if (library != null) library.UpdateOcrLine(); })); };
-            indexer.Done = () => ui.BeginInvoke(new Action(() => { if (library != null && indexer == mine) { library.UpdateOcrLine(); if (library.Query.Trim().Length > 0) library.Fill(); } }));
+            indexer.Done = () => ui.BeginInvoke(new Action(() => { if (library != null && indexer == mine) { library.UpdateOcrLine(); if (library.Query.Trim().Length > 0) library.Fill(); if (mine.Error == null && OcrWaiting > 0 && mine.Wait(1000)) StartIndexing(); } }));   // 1.7: more to read again was asked for meanwhile
             indexer.Start(items, OcrIndexStore);
         }
         void StopLibraryWork()

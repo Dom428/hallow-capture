@@ -59,6 +59,10 @@ namespace HallowCapture
         [DataMember] public bool ScrollBack = true;     // put the page back where it was (older files load with it on)
         [DataMember] public List<string> HistoryExclude;   // process names (lower case, no .exe) - on top of the password managers
         [DataMember] public List<string> LibraryFolders;   // shown read only in the library (an old save folder, Pictures\Screenshots)
+        // ---- 1.7: the OCR language (null = the same as Windows, what every version did); its name only to say which one is gone.
+        // The words quick redact hides are NOT here: they're encrypted in redact\words.bin (MyWords.cs)
+        [DataMember] public string OcrLanguage;
+        [DataMember] public string OcrLanguageName;
         // ---- hotkeys: "" = none, null = the default for this PC (see Hotkeys.Defaults)
         [DataMember] public Dictionary<string, string> Keys;
         // ---- clipboard history
@@ -99,6 +103,7 @@ namespace HallowCapture
             if (ScrollDirection != "right") ScrollDirection = "down";
             if (string.IsNullOrWhiteSpace(RecordSpeakerId)) { RecordSpeakerId = null; RecordSpeakerName = null; }
             if (string.IsNullOrWhiteSpace(RecordMicId)) { RecordMicId = null; RecordMicName = null; }
+            OcrLanguage = OcrLanguages.CleanTag(OcrLanguage); if (OcrLanguage == null) OcrLanguageName = null;
             if (MaxItems < 10) MaxItems = 10; if (MaxItems > 2000) MaxItems = 2000;
             if (MaxDays < 1) MaxDays = 1; if (MaxDays > 365) MaxDays = 365;
             Look = HallowCapture.Look.Normalize(Look);

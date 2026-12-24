@@ -253,7 +253,7 @@ namespace HallowCapture
             var left = new StackPanel { Orientation = Orientation.Horizontal };
             foreach (var t in Tools)
             {
-                var tb = new ToggleButton { Content = ToolLabel(t), Tag = "icon", Style = Ui.St("Tool"), Padding = new Thickness(10, 9, 10, 9), Margin = new Thickness(0, 0, 2, 0), ToolTip = ToolTipFor(t) };
+                var tb = new SwitchToggle { Content = ToolLabel(t), Tag = "icon", Style = Ui.St("Tool"), Padding = new Thickness(10, 9, 10, 9), Margin = new Thickness(0, 0, 2, 0), ToolTip = ToolTipFor(t) };
                 var name = t; tb.Click += (s, e) => SetTool(name); toolBtns[t] = tb; left.Children.Add(tb);
                 if (t == "crop" || t == "step") left.Children.Add(Gap());   // 1.4: crop | the marks | the two that hide things
             }
@@ -268,7 +268,7 @@ namespace HallowCapture
             redoBtn = Ui.GhostIcon("Redo", "Redo (Ctrl+Y)", () => Doc.Redo()); left.Children.Add(redoBtn);
             DockPanel.SetDock(left, Dock.Left); bar.Children.Add(left);
             var right = new StackPanel { Orientation = Orientation.Horizontal };
-            hide = Ui.Ghost("Hide e-mails / numbers", "Finds e-mail addresses, phone numbers and long numbers with Windows' OCR (on this PC) and shows them before pixelating", StartRedact);
+            hide = Ui.Ghost("Hide e-mails / numbers", "Finds e-mail addresses, phone numbers, long numbers and your own words (Hallow Capture's Screenshots page) with Windows' OCR (on this PC) and shows them before pixelating", StartRedact);
             hide.Margin = new Thickness(0, 0, 2, 0); right.Children.Add(hide);
             var pin = Ui.GhostIcon("Pin", "Pin on top of everything", () => { if (PinOut != null) PinOut(Doc.Render()); }); pin.Margin = new Thickness(0, 0, 2, 0); right.Children.Add(pin);
             copy = Ui.Ghost("Copy", "Copy the edited picture (Ctrl+C)", DoCopy); copy.Margin = new Thickness(0, 0, 2, 0); right.Children.Add(copy);
@@ -314,6 +314,9 @@ namespace HallowCapture
         // ---- quick redact: OCR -> matches -> preview (pixelated, each box can be switched off) -> Apply
         public bool Tall;
         public Func<BitmapSource, List<OcrLineBox>> ReadLines = Ocr.ReadLines;
+        // 1.7: your own words (never shown here, only covered), and a line when reading isn't as it should be (null = fine)
+        public Func<List<string>> OwnWords = () => null; public Func<string> ReadNote = () => null; string readNote;
+        const string CheckNote = "Reading text can miss things - check the picture before you share it.";
         List<RedactHit> redact; readonly List<UIElement> redactMarks = new List<UIElement>(); Border redactBar; TextBlock redactText;
         Border RedactBar()
         {
@@ -328,7 +331,8 @@ namespace HallowCapture
         void StartRedact()
         {
             if (redact != null) return; CommitText();
-            status.Text = "Looking for e-mail addresses and numbers (Windows' OCR, on this PC)...";
+            var own = OwnWords() ?? new List<string>(); readNote = ReadNote();
+            status.Text = "Looking for e-mail addresses" + (own.Count > 0 ? ", numbers and your own words" : " and numbers") + " (Windows' OCR, on this PC)...";
             var pic = Doc.Render(); var read = ReadLines;
             new System.Threading.Thread(() =>
             {
@@ -337,13 +341,13 @@ namespace HallowCapture
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (err != null) { status.Text = "Couldn't read the text: " + err; return; }
-                    ShowRedact(Redactor.Find(lines, Doc.Cur.W, Doc.Cur.H));
+                    ShowRedact(Redactor.Find(lines, own, Doc.Cur.W, Doc.Cur.H));
                 }));
             }) { IsBackground = true, Name = "redact-ocr" }.Start();
         }
         public void ShowRedact(List<RedactHit> hits)
         {
-            if (hits == null || hits.Count == 0) { status.Text = "No e-mail addresses, phone numbers or long numbers found."; return; }
+            if (hits == null || hits.Count == 0) { status.Text = (readNote == null ? "" : readNote + " ") + "Nothing to hide was found. " + CheckNote; return; }
             redact = hits; redactBar.Visibility = Visibility.Visible; RedrawRedact();
         }
         void RedrawRedact()
@@ -356,19 +360,19 @@ namespace HallowCapture
             foreach (var h in redact)
             {
                 var hit = h;
-                var r = new Rectangle { Width = h.Box.W, Height = h.Box.H, Stroke = h.On ? Accent.Brush : Ui.Res("Muted"), StrokeThickness = t, StrokeDashArray = new DoubleCollection { 3, 2 }, Fill = new SolidColorBrush(Color.FromArgb(h.On ? (byte)0x18 : (byte)0x01, 0x80, 0x80, 0x80)), Cursor = Cursors.Hand, ToolTip = (h.On ? "Will be pixelated" : "Stays visible") + " (" + h.Kind + ") - click to change" };
+                var r = new Rectangle { Width = h.Box.W, Height = h.Box.H, Stroke = h.On ? Accent.Brush : Ui.Res("Muted"), StrokeThickness = t, StrokeDashArray = new DoubleCollection { 3, 2 }, Fill = new SolidColorBrush(Color.FromArgb(h.On ? (byte)0x18 : (byte)0x01, 0x80, 0x80, 0x80)), Cursor = Cursors.Hand, ToolTip = (h.On ? "Will be pixelated" : "Stays visible") + " (" + (h.Kind == Redactor.Own ? "your own words" : h.Kind) + ") - click to change" };
                 r.MouseLeftButtonDown += (s, e) => { e.Handled = true; hit.On = !hit.On; RedrawRedact(); };
                 Canvas.SetLeft(r, h.Box.X); Canvas.SetTop(r, h.Box.Y); live.Children.Add(r); redactMarks.Add(r);
             }
             redactText.Text = on.Count == 0 ? "Nothing marked - click a box to hide it again, or Cancel."
-                : "Found " + Redactor.Describe(redact) + ". Pixelating " + (on.Count == redact.Count ? "all of them" : on.Count + " of them") + " - click a box to leave it visible.";
+                : "Found " + Redactor.Describe(redact) + ". Pixelating " + (on.Count == redact.Count ? "all of them" : on.Count + " of them") + " - click a box to leave it visible. " + CheckNote + (readNote == null ? "" : " " + readNote);
         }
         void ApplyRedact()
         {
             if (redact == null) return;
             var rects = redact.Where(h => h.On).Select(h => h.Box).ToList(); var what = Redactor.Describe(redact.Where(h => h.On));
             EndRedact();
-            if (rects.Count > 0) { Doc.PixelateMany(rects); status.Text = "Pixelated " + what + " - Save to make it permanent in the file (Ctrl+Z undoes)."; }
+            if (rects.Count > 0) { Doc.PixelateMany(rects); status.Text = "Pixelated " + what + " - Save to make it permanent in the file (Ctrl+Z undoes). Check the rest before you share it."; }
         }
         void EndRedact()
         {

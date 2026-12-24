@@ -237,7 +237,7 @@ namespace HallowCapture
         public static Border Note(UIElement child) { return new Border { Background = Res("PanelHi"), CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 12, 0, 0), Child = child }; }
         public static CheckBox Switch(string text, bool on, Action<bool> changed)
         {
-            var c = new CheckBox { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsChecked = on, Style = St("Switch"), Margin = new Thickness(0, 4, 0, 4) };
+            var c = new SwitchBox { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsChecked = on, Style = St("Switch"), Margin = new Thickness(0, 4, 0, 4) };
             c.Click += (s, e) => { if (changed != null) changed(c.IsChecked == true); };
             return c;
         }

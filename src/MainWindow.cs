@@ -14,7 +14,7 @@ using System.Windows.Media;
 
 namespace HallowCapture
 {
-    public class MainWindow : Window
+    public partial class MainWindow : Window
     {
         readonly Controller c;
         TextBlock statusLine, statusRight, historyCount, updateLine;
@@ -63,7 +63,7 @@ namespace HallowCapture
             var tabRow = new StackPanel { Orientation = Orientation.Horizontal };
             foreach (var p in new[] { "capture", "screenshots", "hotkeys", "clipboard" })
             {
-                var name = p; var t = new ToggleButton { Content = p.ToUpperInvariant(), Style = Ui.St("Tab") };
+                var name = p; var t = new SwitchToggle { Content = p.ToUpperInvariant(), Style = Ui.St("Tab") };
                 t.Click += (s, e) => ShowPage(name); tabs[p] = t; tabRow.Children.Add(t);
             }
             bar.Children.Add(tabRow);
@@ -109,6 +109,8 @@ namespace HallowCapture
         {
             if (!pages.ContainsKey(name ?? "")) name = "capture";
             page = name;
+            if (fillReading != null) fillReading();                                  // 1.7: languages and the library's text may have changed
+            if (wordsShown) { wordsShown = false; if (fillWords != null) fillWords(); }   // 1.7: your own words are hidden again when you leave
             foreach (var kv in tabs) kv.Value.IsChecked = kv.Key == name;
             if (gearBtn != null) { gearBtn.Foreground = name == "settings" ? Ui.Res("Text") : Pal.B("#CFC8DC"); }
             if (body != null) { body.Content = pages[name]; body.ScrollToTop(); }
@@ -251,7 +253,7 @@ namespace HallowCapture
             dl.SelectionChanged += (o, e) => { s.Delay = dl.SelectedIndex == 0 ? 3 : dl.SelectedIndex == 2 ? 10 : 5; c.SettingsChanged(); };
             fo.Children.Add(Row("Delay", dl, null));
             // 1.5: which way a scrolling capture scrolls
-            var sdir = new ComboBox { Style = Ui.St("Combo"), Width = 200, ItemsSource = new[] { "Down - long pages", "Right - wide sheets" }, SelectedIndex = s.ScrollDirection == "right" ? 1 : 0, ToolTip = "Right is for wide spreadsheets and timelines: it scrolls sideways and stitches one wide picture" };
+            var sdir = new ComboBox { Style = Ui.St("Combo"), Width = 200, HorizontalAlignment = HorizontalAlignment.Left, ItemsSource = new[] { "Down - long pages", "Right - wide sheets" }, SelectedIndex = s.ScrollDirection == "right" ? 1 : 0, ToolTip = "Right is for wide spreadsheets and timelines: it scrolls sideways and stitches one wide picture" };
             sdir.SelectionChanged += (o, e) => { s.ScrollDirection = sdir.SelectedIndex == 1 ? "right" : "down"; c.SettingsChanged(); };
             // 1.6: and back again afterwards
             var sback = new StackPanel(); sback.Children.Add(sdir);
@@ -278,9 +280,11 @@ namespace HallowCapture
             fo.Children.Add(Row("Discord limit", dlim, "\"Copy for Discord\" keeps recordings under this (made smaller on this PC when bigger). Pictures become a JPG under 10 MB."));
             yield return Ui.Card(fo);
 
+            yield return ReadingCard(); yield return WordsCard();   // 1.7
+
             var lib = new StackPanel();
             lib.Children.Add(Ui.Label("LIBRARY"));
-            lib.Children.Add(Ui.Switch("Library text search - read the words in my pictures with Windows' OCR so I can search them (on this PC only, stored encrypted; off deletes it)", s.OcrSearch, v => c.SetOcrSearch(v)));
+            lib.Children.Add(Ui.Switch("Library text search - read the words in my pictures with Windows' OCR so I can search them (on this PC only, stored encrypted; off deletes it)", s.OcrSearch, v => { c.SetOcrSearch(v); fillReading(); }));
             lib.Children.Add(OtherFolders());   // 1.6
             yield return Ui.Card(lib);
         }

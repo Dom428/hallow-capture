@@ -22,8 +22,8 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Capture")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Screenshots and a private clipboard history")]
-[assembly: AssemblyVersion("1.6.0.0")]
-[assembly: AssemblyFileVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
 // built with csc (no project file): this tells .NET (and WPF) the app targets 4.8, so WPF's per-monitor DPI support is on -
 // together with the PerMonitorV2 manifest embedded by build.ps1 (/win32manifest) and HallowCapture.exe.config
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
@@ -32,7 +32,7 @@ namespace HallowCapture
 {
     public static class Program
     {
-        public const string Version = "1.6";
+        public const string Version = "1.7";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -108,6 +108,7 @@ namespace HallowCapture
         {
             SnapMode = snap;
             S = snap ? new CaptureSettings() : CaptureSettings.Load(); S.Fix();
+            if (!snap) Ocr.Chosen = S.OcrLanguage;   // 1.7
             Screen = Paths.TestMode || snap ? (IScreenSource)new SyntheticScreen() : new RealScreen();
             Clip = Paths.TestMode || snap ? (IClipboard)new MemoryClipboard() : new WinClipboard();
             Store = new ClipStore(snap ? Path.Combine(Path.GetTempPath(), "HallowCaptureSnapNeverWritten") : Paths.HistoryDir, null);
@@ -530,6 +531,7 @@ namespace HallowCapture
             var ed = new EditorWindow(img, file);
             ed.SaveTo = (b, p) => { var e = SaveImage(b, p); if (e == null) LastFile = p; return e; };
             ed.CopyOut = CopyImage; ed.PinOut = OpenPin;
+            ed.OwnWords = () => new List<string>(Words.Items); ed.ReadNote = () => RedactNote;   // 1.7
             ed.NewPath = () => Naming.Unique(S.SaveFolderRoot, DateTime.Now, S.Format, File.Exists);
             ed.Show(); ed.Activate();
         }
@@ -542,6 +544,7 @@ namespace HallowCapture
         public void RunOcr(BitmapSource img)
         {
             Flash("font", "Reading the text...", 6);
+            var gone = OcrNote; var tail = gone == null ? "" : " " + gone;   // 1.7: the picked language isn't there any more
             new Thread(() =>
             {
                 string text = null, err = null;
@@ -549,11 +552,11 @@ namespace HallowCapture
                 ui.BeginInvoke(new Action(() =>
                 {
                     if (err != null) { Flash("triangle-exclamation", "Couldn't read the text: " + err, 6); return; }
-                    if (string.IsNullOrWhiteSpace(text)) { Flash("font", "No text found in that part.", 3); return; }
+                    if (string.IsNullOrWhiteSpace(text)) { Flash("font", "No text found in that part." + tail, gone == null ? 3 : 6); return; }
                     CopyText(text);
                     var words = text.Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
-                    Flash("font", "Copied the text (" + words + (words == 1 ? " word)" : " words)"), 3);
-                    if (card != null) card.Note("Copied the text (" + words + (words == 1 ? " word)." : " words)."));
+                    Flash("font", "Copied the text (" + words + (words == 1 ? " word)" : " words)") + (gone == null ? "" : "." + tail), gone == null ? 3 : 6);
+                    if (card != null) card.Note("Copied the text (" + words + (words == 1 ? " word)." : " words).") + tail);
                 }));
             }) { IsBackground = true, Name = "ocr" }.Start();
         }

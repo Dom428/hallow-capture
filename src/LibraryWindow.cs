@@ -81,7 +81,7 @@ namespace HallowCapture
             var chips = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
             foreach (var k in new[] { "all", "pictures", "recordings", "other" })
             {
-                var kk = k; var rb = new RadioButton { Content = k == "all" ? "All" : k == "pictures" ? "Pictures" : k == "recordings" ? "Recordings" : "Other folders", ToolTip = k == "other" ? "Only the other folders you added in Settings (shown read only)" : null, Style = Ui.St("Pill"), GroupName = "kind", IsChecked = k == kind, Margin = new Thickness(0, 0, 6, 0) };
+                var kk = k; var rb = new SwitchRadio { Content = k == "all" ? "All" : k == "pictures" ? "Pictures" : k == "recordings" ? "Recordings" : "Other folders", ToolTip = k == "other" ? "Only the other folders you added in Settings (shown read only)" : null, Style = Ui.St("Pill"), GroupName = "kind", IsChecked = k == kind, Margin = new Thickness(0, 0, 6, 0) };
                 rb.Checked += (s, e) => { if (kind != kk) { kind = kk; Fill(); } }; chips.Children.Add(rb); chipOf[k] = rb;
             }
             otherChip = chipOf["other"]; otherChip.Visibility = Visibility.Collapsed;   // 1.6: only when other folders are shown

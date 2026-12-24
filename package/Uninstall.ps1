@@ -3,7 +3,7 @@
 # Your captures folder (%USERPROFILE%\Hallow Captures, or the one you picked) is never touched.
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\Hallow Capture'
 Add-Type -AssemblyName System.Windows.Forms
-$keep = [System.Windows.Forms.MessageBox]::Show("Uninstall Hallow Capture?`n`nYour clipboard history is deleted. Your captures folder stays.`n`nKeep your settings (hotkeys, save folder) in case you reinstall?", 'Uninstall Hallow Capture', 'YesNoCancel', 'Question')
+$keep = [System.Windows.Forms.MessageBox]::Show("Uninstall Hallow Capture?`n`nYour clipboard history is deleted. Your captures folder stays.`n`nKeep your settings (hotkeys, save folder, your own words to hide - still encrypted) in case you reinstall?", 'Uninstall Hallow Capture', 'YesNoCancel', 'Question')
 if ($keep -eq 'Cancel') { return }
 Get-Process HallowCapture -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 600

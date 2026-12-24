@@ -344,9 +344,9 @@ namespace HallowCapture.Tests
         }
         static void Version16()
         {
-            Ok(Program.Version == "1.6" && typeof(Program).Assembly.GetName().Version.ToString() == "1.6.0.0", "1.6: the version is 1.6 (1.6.0.0)");
+            Ok(Program.Version == "1.7" && typeof(Program).Assembly.GetName().Version.ToString() == "1.7.0.0", "the version is 1.7 (1.7.0.0)");
             var fv = FileVersionInfo.GetVersionInfo(typeof(Program).Assembly.Location).FileVersion;
-            Ok(fv == "1.6.0.0", "1.6: the file version is 1.6.0.0 (" + fv + ")");
+            Ok(fv == "1.7.0.0", "the file version is 1.7.0.0 (" + fv + ")");
         }
     }
 }
