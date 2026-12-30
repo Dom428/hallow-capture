@@ -61,17 +61,17 @@ namespace HallowCapture
         public static SolidColorBrush FillBrush { get { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(FillHex)); b.Freeze(); return b; } }
         public static SolidColorBrush FillTextBrush { get { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(FillTextHex)); b.Freeze(); return b; } }
         // Theme.xaml with the accent swapped in (tokens: #2EC4B6 fill, #74D9CF light fill, #2EC4B7 thin line / caret, #04201C text on a
-        // fill, #FFFFFE hover overlay, #ECE8F3 / #16121D / #FFFFFD slider knob) and in light mode the light palette
+        // fill, #FFFFFE hover overlay, #ECEEF0 / #0F1115 / #FFFFFD slider knob) and in light mode the light palette
         public static string Themed(string xaml)
         {
             var light = Look.IsLight;
             if (light)
                 xaml = xaml.Replace(Own, FillHex).Replace(OwnLight, FillHex).Replace("#04201C", FillTextHex)
-                    .Replace("#ECE8F3", Look.LPanel).Replace("#16121D", "#2EC4B7").Replace("#FFFFFD", Look.LPanel2)
+                    .Replace("#ECEEF0", Look.LPanel).Replace("#0F1115", "#2EC4B7").Replace("#FFFFFD", Look.LPanel2)
                     .Replace("<!--light:fader-->", "<Setter Property=\"Foreground\" Value=\"#2EC4B7\"/>")
                     .Replace("Value=\"0.07\"/><!--light:hover-->", "Value=\"0.10\"/>");
             else
-                xaml = xaml.Replace(Own, Hex).Replace(OwnLight, LightHex).Replace("#ECE8F3", "#ECE8F4").Replace("#16121D", "#16121C").Replace("#FFFFFD", "#FFFFFF");
+                xaml = xaml.Replace(Own, Hex).Replace(OwnLight, LightHex).Replace("#ECEEF0", "#ECEEF1").Replace("#0F1115", "#0F1114").Replace("#FFFFFD", "#FFFFFF");
             xaml = xaml.Replace("#2EC4B7", TextHex).Replace("#FFFFFE", light ? "#000000" : "#FFFFFF");
             return light ? Look.Swap(xaml, Pal.Map) : xaml;
         }
@@ -82,11 +82,11 @@ namespace HallowCapture
     {
         public static readonly Dictionary<string, string> Map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            { "#16121C", Look.LBg }, { "#1A1522", Look.LPanel }, { "#1C1724", Look.LPanel }, { "#211B2A", Look.LPanel }, { "#241E2E", Look.LPanel },
-            { "#2A2333", Look.LPanel2 }, { "#2E2639", Look.LPanel2 }, { "#3A3248", Look.LBorder }, { "#55496A", "#B4A8CC" }, { "#58566A", "#A39CB2" },
-            { "#5A5268", "#A39CB2" }, { "#CDCAD6", "#FFFFFF" }, { "#6ED28C", Look.LGreen }, { "#ECE8F4", Look.LText }, { "#8F88A0", Look.LMuted },
+            { "#22262D", "#E0E3E8" }, { "#0F1114", Look.LBg }, { "#131518", Look.LPanel }, { "#121417", Look.LPanel }, { "#16191D", Look.LPanel }, { "#1A1D22", Look.LPanel },
+            { "#1E2227", Look.LPanel2 }, { "#1F2329", Look.LPanel2 }, { "#292E35", Look.LBorder }, { "#454C56", "#B4BAC4" }, { "#555B66", "#7D838E" },
+            { "#4A505A", "#7D838E" }, { "#D3D6DB", "#FFFFFF" }, { "#6ED28C", Look.LGreen }, { "#ECEEF1", Look.LText }, { "#8F959F", Look.LMuted },
             { "#A98BE0", Look.LLilac }, { "#C8414B", "#F6D5D8" }, { "#E05A64", Look.LRed }, { "#E0424C", Look.LRed }, { "#E0A030", Look.LAmber }, { "#FFB060", Look.LAmberText },
-            { "#CFC8DC", "#423B50" },   // 1.3: quiet text (ghost buttons, pills)
+            { "#C8CCD3", "#3A3F48" },   // 1.3: quiet text (ghost buttons, pills)
         };
         public static SolidColorBrush B(string hex) { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(Look.Pick(hex, Map))); }
         public static Color C(string hex) { return (Color)ColorConverter.ConvertFromString(Look.Pick(hex, Map)); }
@@ -211,9 +211,9 @@ namespace HallowCapture
             var ic = Icons.Make(icon ?? "check", 15, Accent.Brush); ic.Margin = new Thickness(0, 0, 10, 0); ic.VerticalAlignment = VerticalAlignment.Top;
             // 1.2.1: the text is reused - take it out of the previous notice first (the 2nd notice used to crash the app)
             var old = text.Parent as Panel; if (old != null) old.Children.Remove(text);
-            sp.Children.Add(ic); sp.Children.Add(text); text.Text = msg; text.Foreground = Pal.B("#ECE8F4");
+            sp.Children.Add(ic); sp.Children.Add(text); text.Text = msg; text.Foreground = Pal.B("#ECEEF1");
             // 1.3: calm - a soft panel with a hairline (no accent frame); the accent stays on the icon
-            Content = new Border { Background = Pal.Tint(246, "#241E2E"), BorderBrush = Pal.B("#3A3248"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 16, 10), Child = sp, Margin = new Thickness(0) };
+            Content = new Border { Background = Pal.Tint(246, "#1A1D22"), BorderBrush = Pal.B("#292E35"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 10, 16, 10), Child = sp, Margin = new Thickness(0) };
         }
     }
 
@@ -231,10 +231,12 @@ namespace HallowCapture
         public static Button Ghost(string label, string tip, Action click) { var b = new Button { Content = label, Style = St("Ghost"), ToolTip = tip }; if (click != null) b.Click += (s, e) => click(); return b; }
         public static Button GhostIcon(string label, string tip, Action click) { var b = Ghost(label, tip ?? label, click); b.Tag = "icon"; b.Padding = new Thickness(8, 7, 8, 7); return b; }
         public static Button AccentBtn(string label, string tip, Action click) { var b = new Button { Content = label, Style = St("Accent"), ToolTip = tip }; if (click != null) b.Click += (s, e) => click(); return b; }
-        // 1.3: cards have no line - a slightly lighter surface and 10 px corners
-        public static Border Card(UIElement child) { return new Border { Background = Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(20, 16, 20, 18), Margin = new Thickness(0, 0, 0, 16), Child = child }; }
+        // 1.3: cards have no line - a slightly lighter surface; 1.8: 16 px corners
+        public static Border Card(UIElement child) { return new Border { Background = Res("Panel"), CornerRadius = new CornerRadius(16), Padding = new Thickness(20, 16, 20, 18), Margin = new Thickness(0, 0, 0, 16), Child = child }; }
         // a note inside a card (the Print Screen note, "Private by design"): one step lighter, no line
-        public static Border Note(UIElement child) { return new Border { Background = Res("PanelHi"), CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 12, 0, 0), Child = child }; }
+        public static Border Note(UIElement child) { return new Border { Background = Res("PanelHi"), CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 12, 0, 0), Child = child }; }
+        // 1.8: a picture keeps its corners inside a rounded frame
+        public static void Round(FrameworkElement f, double r) { f.SizeChanged += (s, e) => f.Clip = new RectangleGeometry(new Rect(0, 0, f.ActualWidth, f.ActualHeight), r, r); }
         public static CheckBox Switch(string text, bool on, Action<bool> changed)
         {
             var c = new SwitchBox { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsChecked = on, Style = St("Switch"), Margin = new Thickness(0, 4, 0, 4) };

@@ -1,6 +1,5 @@
-// Hallow Capture - the main window. 1.3: the Hallow Hub look - semibold text tabs on top (Capture, Screenshots, Hotkeys, Clipboard),
-// Library, a "..." More menu and Settings (look, about) on the right, a slim status bar at the bottom. Every setting is where it was,
-// just on its own page instead of one long scroll.
+// Hallow Capture - the main window. 1.8 (Graphite): the pages are icons in a slim bar on the left (Rail.cs) - Capture, Screenshots,
+// Hotkeys, Clipboard, and Library, More and Settings (look, about) at its bottom; a slim status bar. Every setting is on its own page.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -22,10 +21,11 @@ namespace HallowCapture
         readonly Dictionary<string, TextBlock> keyNotes = new Dictionary<string, TextBlock>();
         readonly Dictionary<string, TextBlock> tileKeys = new Dictionary<string, TextBlock>();
         readonly Dictionary<string, FrameworkElement> pages = new Dictionary<string, FrameworkElement>();
-        readonly Dictionary<string, ToggleButton> tabs = new Dictionary<string, ToggleButton>();
-        ScrollViewer body; Button libraryBtn, gearBtn; TextBlock brandHallow;
+        readonly Dictionary<string, RailButton> tabs = new Dictionary<string, RailButton>();
+        ScrollViewer body; RailButton gearBtn;
         bool closingForReal;
         public static readonly string[] Pages = { "capture", "screenshots", "hotkeys", "clipboard", "settings" };
+        static readonly string[] PageNames = { "Capture", "Screenshots", "Hotkeys", "Clipboard", "Settings" }, PageIcons = { "camera", "crop-simple", "keyboard", "clipboard", "gear" };   // 1.8
         string page = "capture";
 
         public MainWindow(Controller controller)
@@ -43,34 +43,23 @@ namespace HallowCapture
         {
             keyBoxes.Clear(); keyNotes.Clear(); tileKeys.Clear(); pages.Clear(); tabs.Clear();
             var root = new DockPanel();
-            // ---- the top bar: name, text tabs, Library / More / Settings
-            var top = new Border { BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 0, 0, 1) };
-            var bar = new DockPanel { Margin = new Thickness(18, 0, 12, 0) };
-            var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
-            var logo = new Image { Source = Program.AppIcon(), Width = 22, Height = 22, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
-            RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality); brand.Children.Add(logo);
-            brandHallow = new TextBlock { Text = "HALLOW ", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Accent.Brush, VerticalAlignment = VerticalAlignment.Center };
-            brand.Children.Add(brandHallow);
-            brand.Children.Add(new TextBlock { Text = "CAPTURE", FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-            DockPanel.SetDock(brand, Dock.Left); bar.Children.Add(brand);
-            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            libraryBtn = Ui.Ghost("Library", "Browse your captures and recordings by month, search them, copy them for Discord", () => c.OpenLibrary()); libraryBtn.Margin = new Thickness(0, 0, 4, 0); right.Children.Add(libraryBtn);
-            var more = Ui.GhostIcon("More", "More - clipboard history, captures folder, updates, crash reports, quit", null); more.Margin = new Thickness(0, 0, 2, 0);
-            more.Click += (s, e) => { var m = MoreMenu(); m.PlacementTarget = more; m.Placement = PlacementMode.Bottom; m.IsOpen = true; };
-            right.Children.Add(more);
-            gearBtn = Ui.GhostIcon("Settings", "Settings - look, Hallow family, updates", () => ShowPage("settings")); right.Children.Add(gearBtn);
-            DockPanel.SetDock(right, Dock.Right); bar.Children.Add(right);
-            var tabRow = new StackPanel { Orientation = Orientation.Horizontal };
-            foreach (var p in new[] { "capture", "screenshots", "hotkeys", "clipboard" })
+            // ---- the icon bar: the pages, then Library / More / Settings
+            var rail = new Rail(Program.AppIcon(), "Hallow Capture " + Program.Version); DockPanel.SetDock(rail, Dock.Left); root.Children.Add(rail);
+            for (int i = 0; i < Pages.Length; i++)
             {
-                var name = p; var t = new SwitchToggle { Content = p.ToUpperInvariant(), Style = Ui.St("Tab") };
-                t.Click += (s, e) => ShowPage(name); tabs[p] = t; tabRow.Children.Add(t);
+                var name = Pages[i]; var t = new RailButton(name == "settings" ? "Settings" : name.ToUpperInvariant(), PageIcons[i], name == "settings" ? "Settings - look, Hallow family, updates" : PageNames[i]);
+                System.Windows.Automation.AutomationProperties.SetName(t, PageNames[i]);
+                t.Click += (s, e) => ShowPage(name);
+                if (name == "settings") gearBtn = t; else { tabs[name] = t; rail.Pages.Children.Add(t); }
             }
-            bar.Children.Add(tabRow);
-            top.Child = bar; DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
+            var library = new RailButton("Library", "images", "Library - browse your captures and recordings by month, search them, copy them for Discord");
+            library.Click += (s, e) => { library.IsChecked = false; c.OpenLibrary(); }; rail.End.Children.Add(library);
+            var more = new RailButton("More", "ellipsis", "More - clipboard history, captures folder, updates, crash reports, quit");
+            more.Click += (s, e) => { more.IsChecked = false; var m = MoreMenu(); m.PlacementTarget = more; m.Placement = PlacementMode.Right; m.IsOpen = true; };
+            rail.End.Children.Add(more); rail.End.Children.Add(gearBtn);
 
             // ---- the slim status bar
-            var status = new Border { BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(18, 6, 18, 7) };
+            var status = new Border { Padding = new Thickness(24, 7, 24, 9) };
             var sd = new DockPanel();
             statusRight = new TextBlock { FontSize = 11.5, Foreground = Ui.Res("Muted"), Margin = new Thickness(16, 0, 0, 0) }; DockPanel.SetDock(statusRight, Dock.Right); sd.Children.Add(statusRight);
             statusLine = new TextBlock { FontSize = 11.5, Foreground = Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis }; sd.Children.Add(statusLine);
@@ -78,10 +67,10 @@ namespace HallowCapture
 
             // ---- the pages
             pages["capture"] = CapturePage();
-            pages["screenshots"] = PageOf(ScreenshotsCards());
-            pages["hotkeys"] = PageOf(HotkeysCards());
-            pages["clipboard"] = PageOf(HistoryCards());
-            pages["settings"] = PageOf(SettingsCards());
+            pages["screenshots"] = PageOf("Screenshots", ScreenshotsCards());
+            pages["hotkeys"] = PageOf("Hotkeys", HotkeysCards());
+            pages["clipboard"] = PageOf("Clipboard", HistoryCards());
+            pages["settings"] = PageOf("Settings", SettingsCards());
             body = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
             root.Children.Add(body);
             root.SizeChanged += (s, e) => FitTo(e.NewSize.Width);
@@ -112,23 +101,20 @@ namespace HallowCapture
             if (fillReading != null) fillReading();                                  // 1.7: languages and the library's text may have changed
             if (wordsShown) { wordsShown = false; if (fillWords != null) fillWords(); }   // 1.7: your own words are hidden again when you leave
             foreach (var kv in tabs) kv.Value.IsChecked = kv.Key == name;
-            if (gearBtn != null) { gearBtn.Foreground = name == "settings" ? Ui.Res("Text") : Pal.B("#CFC8DC"); }
+            if (gearBtn != null) gearBtn.IsChecked = name == "settings";
             if (body != null) { body.Content = pages[name]; body.ScrollToTop(); }
         }
-        // narrow windows: Library loses its label, the tabs and the name tighten, so nothing clips at the minimum width
+        // narrow windows: the tiles leave their keys out, so the names keep room
         public void FitTo(double w)
         {
-            if (libraryBtn == null) return;
-            bool n1 = w < 820, n2 = w < 720;
-            libraryBtn.Tag = n1 ? "icon" : null; libraryBtn.Padding = n1 ? new Thickness(8, 7, 8, 7) : new Thickness(10, 6, 10, 6);
-            foreach (var t in tabs.Values) t.Padding = new Thickness(n2 ? 8 : 12, 0, n2 ? 8 : 12, 0);
-            brandHallow.Visibility = n2 ? Visibility.Collapsed : Visibility.Visible;
-            foreach (var k in tileKeys.Values) k.Visibility = w < 780 ? Visibility.Collapsed : Visibility.Visible;   // the keys are on the Hotkeys page too
+            foreach (var k in tileKeys.Values) k.Visibility = w < 832 ? Visibility.Collapsed : Visibility.Visible;   // the keys are on the Hotkeys page too
         }
         // a page: centred, at most 860 wide, 24 px margins
-        static FrameworkElement PageOf(IEnumerable<FrameworkElement> parts)
+        static TextBlock PageTitle(string text) { return new TextBlock { Text = text, FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 16) }; }
+        static FrameworkElement PageOf(string title, IEnumerable<FrameworkElement> parts)
         {
             var sp = new StackPanel { Margin = new Thickness(24, 20, 24, 12), MaxWidth = 860 };
+            sp.Children.Add(PageTitle(title));
             foreach (var p in parts) sp.Children.Add(p);
             return sp;
         }
@@ -137,8 +123,9 @@ namespace HallowCapture
         FrameworkElement CapturePage()
         {
             var sp = new StackPanel { Margin = new Thickness(24, 20, 24, 12), MaxWidth = 860 };
+            sp.Children.Add(PageTitle("Capture"));
             sp.Children.Add(Ui.Label("TAKE A CAPTURE"));
-            var grid = new UniformGrid { Columns = 3 };
+            var grid = new UniformGrid { Columns = 3, Margin = new Thickness(0, 0, -10, 0) };
             Action<string, string, string, string, bool> tile = (label, sub, tip, mode, primary) => grid.Children.Add(Tile(label, sub, tip, mode, primary));
             tile("Region", "Drag over any part of your screens", "Drag over any part of your screens", "region", true);
             tile("Window", "Click a window to capture it whole", "Click a window to capture it whole", "window", false);
@@ -154,7 +141,7 @@ namespace HallowCapture
 
             sp.Children.Add(new Border { Height = 12 });
             sp.Children.Add(Ui.Label("YOUR CAPTURES AND COPIES"));
-            var more = new UniformGrid { Columns = 2 };
+            var more = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, -10, 0) };
             more.Children.Add(Tile("Library", "Every capture and recording, by month - search, Copy for Discord", "Browse your captures and recordings by month, search them, copy them for Discord", "library", false));
             more.Children.Add(Tile("Clipboard history", "Your recent copies - private, on this PC only", "Your recent copies", "history", false));
             sp.Children.Add(more);
@@ -379,7 +366,6 @@ namespace HallowCapture
         IEnumerable<FrameworkElement> HotkeysCards()
         {
             var sp = new StackPanel();
-            sp.Children.Add(Ui.Label("HOTKEYS"));
             sp.Children.Add(Ui.Small("Click a box and press the keys you want (Backspace clears it). Win+Shift+S and Win+V stay Windows' own."));
             var grid = new Grid { Margin = new Thickness(0, 10, 0, 0) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 150, MaxWidth = 240 }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(180) }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -519,7 +505,7 @@ namespace HallowCapture
             p.Children.Add(new TextBlock { Text = excluded ? app : "+ " + app, VerticalAlignment = VerticalAlignment.Center });
             if (excluded) { var x = Icons.Make("xmark", 10, Ui.Res("Muted")); x.Margin = new Thickness(7, 1, 0, 0); x.VerticalAlignment = VerticalAlignment.Center; p.Children.Add(x); }
             b.Content = p;
-            var bg = new Border { Background = excluded ? Ui.Res("PanelHi") : Brushes.Transparent, CornerRadius = new CornerRadius(12), Child = b, Margin = new Thickness(0, 0, 6, 6) }; b.Margin = new Thickness(0);
+            var bg = new Border { Background = excluded ? Ui.Res("PanelHi") : Brushes.Transparent, CornerRadius = new CornerRadius(16), Child = b, Margin = new Thickness(0, 0, 6, 6) }; b.Margin = new Thickness(0);
             b.Click += (o, e) => { if (excluded) { c.IncludeApp(app); fillExcluded(); } else AddExcluded(app); };
             return bg;
         }
@@ -540,10 +526,6 @@ namespace HallowCapture
         // ================================================================ Settings (the gear): look and Hallow family, about
         IEnumerable<FrameworkElement> SettingsCards()
         {
-            var title = Icons.WithText("gear", "Settings", 16, Accent.Brush);
-            var tt = (TextBlock)((StackPanel)title).Children[1]; tt.FontSize = 18; tt.FontWeight = FontWeights.SemiBold; tt.Foreground = Ui.Res("Text");
-            title.Margin = new Thickness(2, 0, 0, 16);
-            yield return title;
             var s = c.S; var sp = new StackPanel();
             sp.Children.Add(Ui.Label("LOOK AND HALLOW FAMILY"));
             var looks = new[] { Look.Follow, Look.Light, Look.Dark };

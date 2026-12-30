@@ -123,7 +123,7 @@ namespace HallowCapture
 
             // the picture: a quiet well like the editor's
             RenderOptions.SetBitmapScalingMode(preview, BitmapScalingMode.HighQuality);
-            root.Children.Add(new Border { Background = Pal.B("#1A1522"), CornerRadius = new CornerRadius(10), Margin = new Thickness(20, 4, 20, 0), Padding = new Thickness(8), Child = preview });
+            root.Children.Add(new Border { Background = Pal.B("#131518"), CornerRadius = new CornerRadius(16), Margin = new Thickness(20, 4, 20, 0), Padding = new Thickness(8), Child = preview });
             Content = root;
 
             estimateLater.Tick += (s, e) => { estimateLater.Stop(); EstimateNow(); };

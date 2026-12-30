@@ -77,7 +77,7 @@ namespace HallowCapture
             var g = new Grid(); g.Children.Add(list); g.Children.Add(empty);
             root.Children.Add(g);
             // 1.3: a soft panel with a hairline - no accent frame
-            return new Border { Background = Ui.Res("Bg"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10, 12, 12), Child = root, Margin = new Thickness(6) };
+            return new Border { Background = Ui.Res("Bg"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(12, 10, 12, 12), Child = root, Margin = new Thickness(6) };
         }
         // 1.3: rows without lines - a hover fill, and the picked row one step lighter with a short accent bar
         static Style ItemStyle()
@@ -90,7 +90,7 @@ namespace HallowCapture
             var t = new ControlTemplate(typeof(ListBoxItem));
             var g = new FrameworkElementFactory(typeof(Grid));
             var b = new FrameworkElementFactory(typeof(Border)); b.Name = "bd";
-            b.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+            b.SetValue(Border.CornerRadiusProperty, new CornerRadius(12));
             b.SetValue(Border.BackgroundProperty, Brushes.Transparent); b.SetValue(Border.PaddingProperty, new Thickness(10, 8, 10, 8));
             b.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
             var bar = new FrameworkElementFactory(typeof(Border)); bar.Name = "bar";
@@ -99,9 +99,9 @@ namespace HallowCapture
             g.AppendChild(b); g.AppendChild(bar);
             t.VisualTree = g;
             var sel = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
-            sel.Setters.Add(new Setter(Border.BackgroundProperty, Pal.B("#2E2639"), "bd")); sel.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible, "bar"));
+            sel.Setters.Add(new Setter(Border.BackgroundProperty, Pal.B("#1F2329"), "bd")); sel.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible, "bar"));
             var hov = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            hov.Setters.Add(new Setter(Border.BackgroundProperty, Pal.B("#211B2A"), "bd"));
+            hov.Setters.Add(new Setter(Border.BackgroundProperty, Pal.B("#16191D"), "bd"));
             t.Triggers.Add(hov); t.Triggers.Add(sel);
             st.Setters.Add(new Setter(Control.TemplateProperty, t));
             return st;
@@ -166,7 +166,7 @@ namespace HallowCapture
             var side = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 0, 0, 0) };
             if (grp.Copies > 1)
             {
-                var badge = new Border { Background = Pal.Tint(0x40, "#55496A"), CornerRadius = new CornerRadius(6), Padding = new Thickness(5, 0, 5, 1), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
+                var badge = new Border { Background = Pal.Tint(0x40, "#454C56"), CornerRadius = new CornerRadius(9), Padding = new Thickness(5, 0, 5, 1), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
                     ToolTip = "Copied " + grp.Copies + " times" + (grp.All.Count > 1 ? " (" + grp.All.Count + " similar copies shown as one)" : ""), Child = new TextBlock { Text = "×" + grp.Copies, FontSize = 10.5, Foreground = Ui.Res("Muted") } };
                 side.Children.Add(badge);
             }
@@ -192,7 +192,7 @@ namespace HallowCapture
                 var sp = new StackPanel();
                 BitmapSource th = null;
                 if (!thumbs.TryGetValue(it.Id, out th) && Thumb != null) { try { th = Thumb(it); } catch { } thumbs[it.Id] = th; }
-                if (th != null) sp.Children.Add(new Image { Source = th, MaxHeight = 90, MaxWidth = 290, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 4) });
+                if (th != null) { var ti = new Image { Source = th, MaxHeight = 90, MaxWidth = 290, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 4) }; Ui.Round(ti, 8); sp.Children.Add(ti); }
                 sp.Children.Add(new TextBlock { Text = it.Preview + "   ·   Ctrl+Enter pastes it as a file", Foreground = Ui.Res("Muted"), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
                 g.Children.Add(sp);
             }

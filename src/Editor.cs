@@ -238,7 +238,7 @@ namespace HallowCapture
                 sv.SizeChanged += (s, e) => view.Width = Math.Max(50, Math.Min(Doc.Cur.W, sv.ViewportWidth > 0 ? sv.ViewportWidth : sv.ActualWidth - 20));
                 stageChild = sv; Tall = true;
             }
-            var stage = new Border { Background = Pal.B("#1A1522"), CornerRadius = new CornerRadius(10), Margin = new Thickness(16, 4, 16, 0), Padding = new Thickness(12), Child = stageChild };   // 1.3: a quiet well, no line
+            var stage = new Border { Background = Pal.B("#131518"), CornerRadius = new CornerRadius(16), Margin = new Thickness(16, 4, 16, 0), Padding = new Thickness(12), Child = stageChild };   // 1.3: a quiet well, no line
             root.Children.Add(stage);
             Content = root;
             surface.MouseLeftButtonDown += Down; surface.MouseMove += Move; surface.MouseLeftButtonUp += Up;
@@ -326,7 +326,7 @@ namespace HallowCapture
             DockPanel.SetDock(apply, Dock.Right); DockPanel.SetDock(cancel, Dock.Right); dp.Children.Add(apply); dp.Children.Add(cancel);
             var ic = Icons.Make("user-secret", 15, Accent.Brush); ic.Margin = new Thickness(0, 0, 10, 0); ic.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(ic, Dock.Left); dp.Children.Add(ic);
             redactText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap }; dp.Children.Add(redactText);
-            return new Border { Child = dp, Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 8, 10, 8), Margin = new Thickness(16, 0, 16, 8), Visibility = Visibility.Collapsed };   // 1.3: no accent frame
+            return new Border { Child = dp, Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 8, 10, 8), Margin = new Thickness(16, 0, 16, 8), Visibility = Visibility.Collapsed };   // 1.3: no accent frame
         }
         void StartRedact()
         {

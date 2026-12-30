@@ -60,10 +60,10 @@ namespace HallowCapture
                 sv.PreviewMouseWheel += (s, e) => { sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta); e.Handled = true; };   // the wheel scrolls sideways here
                 shown = sv;
             }
-            var frame = new Border { Background = Pal.B("#16121C"), CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = shown, Height = Long ? 296 : 188, Cursor = Cursors.Hand, ToolTip = Long || Wide ? "Scroll to see the whole picture · double-click opens the editor" : "Open in the editor" };
+            var frame = new Border { Background = Pal.B("#0F1114"), CornerRadius = new CornerRadius(12), Padding = new Thickness(4), Child = shown, Height = Long ? 296 : 188, Cursor = Cursors.Hand, ToolTip = Long || Wide ? "Scroll to see the whole picture · double-click opens the editor" : "Open in the editor" };
             if (Long || Wide) frame.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) Fire(OnEdit); };
             else frame.MouseLeftButtonUp += (s, e) => Fire(OnEdit);
-            sp.Children.Add(frame);
+            Ui.Round((FrameworkElement)shown, 8); sp.Children.Add(frame);
             line = new TextBlock { Text = note, Foreground = Ui.Res("Muted"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 2, 8) };
             sp.Children.Add(line);
             var row = new UniformGrid6(7);
@@ -97,7 +97,7 @@ namespace HallowCapture
             return b;
         }
         // 1.3: the floating card - a soft panel with a hairline (no accent frame), 10 px corners
-        public static Border Frame(UIElement child) { return new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10, 12, 12), Child = child, Margin = new Thickness(8) }; }
+        public static Border Frame(UIElement child) { return new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(12, 10, 12, 12), Child = child, Margin = new Thickness(8) }; }
         void Fire(Action a) { if (a != null) a(); }
         // a wide button with its icon beside the label (the second row: Copy for Discord / Edit in Hallow Paint)
         public static Button Btn2(string label, string tip, Action a)
@@ -143,9 +143,9 @@ namespace HallowCapture
             Title = "Hallow Capture - Pin"; SizeToContent = SizeToContent.WidthAndHeight; FontFamily = new FontFamily("Segoe UI");
             img = new Image { Source = pic, Stretch = Stretch.Fill }; RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
             var g = new Grid(); g.Children.Add(img);
-            var tag = new Border { Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x16, 0x12, 0x1C)), CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 3), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+            var tag = new Border { Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x0F, 0x11, 0x14)), CornerRadius = new CornerRadius(9), Padding = new Thickness(7, 2, 7, 3), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
             var tagText = new TextBlock { Foreground = Brushes.White, FontSize = 11 }; tag.Child = tagText; g.Children.Add(tag);
-            Content = new Border { BorderBrush = new SolidColorBrush(Color.FromArgb(0x90, 0x80, 0x78, 0x90)), BorderThickness = new Thickness(1), Child = g, Background = Brushes.Black };   // 1.3: a neutral hairline, no accent frame
+            Content = new Border { BorderBrush = new SolidColorBrush(Color.FromArgb(0x90, 0x7E, 0x83, 0x8A)), BorderThickness = new Thickness(1), Child = g, Background = Brushes.Black };   // 1.3: a neutral hairline, no accent frame
             double fit = Math.Min(1, Math.Min(SystemParameters.WorkArea.Width * 0.7 / pic.PixelWidth, SystemParameters.WorkArea.Height * 0.7 / pic.PixelHeight));
             SetZoom(fit);
             MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) Close(); else try { DragMove(); } catch { } };

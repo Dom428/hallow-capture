@@ -75,8 +75,7 @@ namespace HallowCapture
             var root = new DockPanel { Margin = new Thickness(18, 14, 18, 14) };
             // ---- header: title, search, kind chips, text search switch
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
-            var title = Icons.WithText("image", "Library", 18, Accent.Brush);
-            var tt = (TextBlock)((StackPanel)title).Children[1]; tt.FontWeight = FontWeights.SemiBold; tt.Foreground = Ui.Res("Text");
+            var title = new TextBlock { Text = "Library", FontSize = 22, FontWeight = FontWeights.SemiBold };
             title.VerticalAlignment = VerticalAlignment.Center; title.Margin = new Thickness(0, 0, 18, 0); DockPanel.SetDock(title, Dock.Left); head.Children.Add(title);
             var chips = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
             foreach (var k in new[] { "all", "pictures", "recordings", "other" })
@@ -104,7 +103,7 @@ namespace HallowCapture
             DockPanel.SetDock(ocrRow, Dock.Top); root.Children.Add(ocrRow);
 
             // ---- bottom: the picked item and its actions
-            var bottom = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 10, 10, 10), Margin = new Thickness(0, 12, 0, 0) };   // 1.3: no line
+            var bottom = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 10, 10, 10), Margin = new Thickness(0, 12, 0, 0) };   // 1.3: no line
             var bd = new DockPanel();
             DockPanel.SetDock(actions, Dock.Right); actions.VerticalAlignment = VerticalAlignment.Center; bd.Children.Add(actions);
             var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
@@ -121,7 +120,7 @@ namespace HallowCapture
             ScrollViewer.SetHorizontalScrollBarVisibility(monthList, ScrollBarVisibility.Disabled);
             monthList.ItemContainerStyle = MonthItemStyle();
             monthList.SelectionChanged += (s, e) => { if (search.Text.Trim().Length == 0) Fill(); };
-            var monthCard = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(6), Child = monthList, Margin = new Thickness(0, 0, 12, 0) };
+            var monthCard = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(16), Padding = new Thickness(6), Child = monthList, Margin = new Thickness(0, 0, 12, 0) };
             body.Children.Add(monthCard);
             tileScroll.Content = tiles; Grid.SetColumn(tileScroll, 1); body.Children.Add(tileScroll);
             root.Children.Add(body);
@@ -137,7 +136,7 @@ namespace HallowCapture
             st.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
             var tpl = new ControlTemplate(typeof(ListBoxItem));
             var b = new FrameworkElementFactory(typeof(Border), "b");
-            b.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+            b.SetValue(Border.CornerRadiusProperty, new CornerRadius(12));
             b.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
             b.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
             var cp = new FrameworkElementFactory(typeof(ContentPresenter)); b.AppendChild(cp);
@@ -215,29 +214,29 @@ namespace HallowCapture
         {
             var img = new Image { Stretch = Stretch.UniformToFill, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-            var g = new Grid { Height = 124, ClipToBounds = true, Background = Pal.B("#16121C") };
+            var g = new Grid { Height = 124, ClipToBounds = true, Background = Pal.B("#0F1114") };
             var wait = Icons.Make(it.Video ? "video" : "image", 22, Ui.Res("Muted")); wait.Opacity = 0.5; wait.HorizontalAlignment = HorizontalAlignment.Center; wait.VerticalAlignment = VerticalAlignment.Center;
             g.Children.Add(wait); g.Children.Add(img);
             if (it.Video)
             {
-                var badge = new Border { Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x16, 0x12, 0x1C)), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 2, 6, 3), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(6) };
+                var badge = new Border { Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x0F, 0x11, 0x14)), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 2, 6, 3), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(6) };
                 var bt = Icons.WithText("video", it.Ext.ToUpperInvariant(), 10.5, Brushes.White); ((TextBlock)((StackPanel)bt).Children[1]).Foreground = Brushes.White; badge.Child = bt;
                 g.Children.Add(badge);
             }
             if (it.ReadOnly)
             {
                 // 1.6: from another folder (shown read only) - its name on the picture
-                var ob = new Border { Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x16, 0x12, 0x1C)), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 2, 6, 3), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6), MaxWidth = 150, ToolTip = "In " + it.Origin + " - shown read only" };
+                var ob = new Border { Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x0F, 0x11, 0x14)), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 2, 6, 3), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6), MaxWidth = 150, ToolTip = "In " + it.Origin + " - shown read only" };
                 var ot = Icons.WithText("folder-open", it.Origin, 10.5, Brushes.White); var otb = (TextBlock)((StackPanel)ot).Children[1]; otb.Foreground = Brushes.White; otb.TextTrimming = TextTrimming.CharacterEllipsis; ob.Child = ot;
                 g.Children.Add(ob);
             }
             var sp = new StackPanel();
-            sp.Children.Add(new Border { CornerRadius = new CornerRadius(8), Child = g, ClipToBounds = true });
+            Ui.Round(g, 11); sp.Children.Add(g);
             sp.Children.Add(new TextBlock { Text = it.Time.ToString("d MMM  HH:mm", System.Globalization.CultureInfo.InvariantCulture) + "  ·  " + Library.Size(it.Bytes), FontSize = 11.5, Margin = new Thickness(2, 6, 2, 0), Foreground = Ui.Res("Text") });
             string snippet = q != null && ocr && h.OcrText != null ? Snippet(h.OcrText(it), q) : null;
             sp.Children.Add(new TextBlock { Text = snippet ?? it.Name, FontSize = 10.5, Foreground = snippet != null ? Accent.Brush : Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 1, 2, 0) });
             // 1.3: a card without a line - the picked one gets the accent outline, the one under the mouse a lighter surface
-            var tile = new Border { Width = 196, Padding = new Thickness(6), Margin = new Thickness(0, 0, 10, 10), CornerRadius = new CornerRadius(10), Background = Ui.Res("Panel"), BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1.5), Child = sp, Cursor = Cursors.Hand, ToolTip = it.Name, Tag = it };
+            var tile = new Border { Width = 196, Padding = new Thickness(6), Margin = new Thickness(0, 0, 10, 10), CornerRadius = new CornerRadius(16), Background = Ui.Res("Panel"), BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1.5), Child = sp, Cursor = Cursors.Hand, ToolTip = it.Name, Tag = it };
             tile.MouseEnter += (s, e) => tile.Background = Ui.Res("PanelHi"); tile.MouseLeave += (s, e) => tile.Background = Ui.Res("Panel");
             tile.MouseLeftButtonDown += (s, e) => { Select(it); if (e.ClickCount == 2) Run(h.Open, it); };
             tileOf[it] = tile;

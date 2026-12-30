@@ -1,11 +1,15 @@
-HALLOW CAPTURE 1.7 - screenshots, screen recordings and a private clipboard history for Windows 11
+HALLOW CAPTURE 1.8 - screenshots, screen recordings and a private clipboard history for Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
-WHAT'S NEW IN 1.7
+WHAT'S NEW IN 1.8
+- A new look: neutral black or clean white, rounder corners, and the pages as icons in a slim bar on the left (hover for the
+  name). Library, More (...) and Settings are at the bottom of the bar. Everything else is where it was.
+
+NEW IN 1.7
 - Pick the language text is read in (Screenshots page > Reading text): any OCR language Windows already has. It's used for
   copying text, hiding e-mails and numbers, and the library's text search. To get another one: Windows Settings > Time &
   language > Language & region > Add a language. Hallow Capture doesn't install anything. If the one you picked is removed

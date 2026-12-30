@@ -116,7 +116,7 @@ namespace HallowCapture
             var x = Icons.Make("xmark", 10, Ui.Res("Muted")); x.Margin = new Thickness(7, 1, 0, 0); x.VerticalAlignment = VerticalAlignment.Center; p.Children.Add(x);
             b.Content = p; AutomationProperties.SetName(b, "Remove " + word);
             b.Click += (o, e) => { wordNote.Text = c.Words.Remove(word) ?? "Removed."; fillWords(); };
-            return new Border { Background = Ui.Res("PanelHi"), CornerRadius = new CornerRadius(12), Child = b, Margin = new Thickness(0, 0, 6, 6) };
+            return new Border { Background = Ui.Res("PanelHi"), CornerRadius = new CornerRadius(16), Child = b, Margin = new Thickness(0, 0, 6, 6) };
         }
         public bool WordsShown { get { return wordsShown; } set { wordsShown = value; fillWords(); } }
         // the message never repeats the word

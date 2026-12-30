@@ -32,11 +32,11 @@ namespace HallowCapture
             sp.Children.Add(dot);
             sp.Children.Add(new TextBlock { Text = "REC", FontWeight = FontWeights.Bold, Foreground = Pal.B("#E05A64"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
             sp.Children.Add(time);
-            sp.Children.Add(new Border { Background = Pal.Tint(0x50, "#55496A"), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(4, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center,
+            sp.Children.Add(new Border { Background = Pal.Tint(0x50, "#454C56"), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(4, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center,
                 Child = new TextBlock { Text = Badge, FontSize = 11, Foreground = Ui.Res("Muted") } });
             var stop = new Button { Content = "Stop", Style = Ui.St("Accent"), ToolTip = "Stop and save the recording (or press the record key again)" }; stop.Click += (s, e) => { if (OnStop != null) OnStop(); };
             sp.Children.Add(stop);
-            Content = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 7, 8, 7), Child = sp, Margin = new Thickness(4) };   // 1.3: the red dot says it all - a calm hairline
+            Content = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(12, 7, 8, 7), Child = sp, Margin = new Thickness(4) };   // 1.3: the red dot says it all - a calm hairline
             SetTime(0);
         }
         public void SetTime(long ms)
@@ -76,7 +76,7 @@ namespace HallowCapture
             sp.Children.Add(new TextBlock { Text = "Esc", FontSize = 11, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 10, 0) });
             var stop = new Button { Content = "Stop", Style = Ui.St("Accent"), ToolTip = "Stop scrolling and keep what's stitched so far (or press Esc)" }; stop.Click += (s, e) => PressStop();
             sp.Children.Add(stop);
-            Content = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 7, 8, 7), Child = sp, Margin = new Thickness(4) };
+            Content = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(12, 7, 8, 7), Child = sp, Margin = new Thickness(4) };
             SetHeight(0);
         }
         public void SetHeight(int px) { text.Text = px <= 0 ? "Scrolling and stitching..." : "Stitched " + px.ToString("N0") + " px"; }
@@ -140,9 +140,9 @@ namespace HallowCapture
             sp.Children.Add(head);
             var img = new Image { Source = firstFrame, Stretch = Stretch.Uniform, MaxHeight = 180, MaxWidth = CaptureCard.CardWidth, HorizontalAlignment = HorizontalAlignment.Center };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-            var g = new Grid(); g.Children.Add(img);
+            var g = new Grid(); Ui.Round(img, 8); g.Children.Add(img);
             var play = Icons.Make("play", 30, Brushes.White); play.Opacity = 0.85; play.HorizontalAlignment = HorizontalAlignment.Center; play.VerticalAlignment = VerticalAlignment.Center; play.IsHitTestVisible = false; g.Children.Add(play);
-            var frame = new Border { Background = Pal.B("#16121C"), CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = g, Height = 188, Cursor = Cursors.Hand, ToolTip = "Play it" };
+            var frame = new Border { Background = Pal.B("#0F1114"), CornerRadius = new CornerRadius(12), Padding = new Thickness(4), Child = g, Height = 188, Cursor = Cursors.Hand, ToolTip = "Play it" };
             frame.MouseLeftButtonUp += (s, e) => { if (OnPlay != null) OnPlay(); };
             sp.Children.Add(frame);
             line = new TextBlock { Text = note, Foreground = Ui.Res("Muted"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 2, 8) };

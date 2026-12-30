@@ -3,6 +3,14 @@
 A better screenshot tool and a private clipboard history for Windows 11 - part of the Hallow family. One small exe
 (.NET Framework 4.8, built with the C# compiler that ships with Windows), runs in the tray or in Hallow Hub's one Hallow icon.
 
+## What's new in 1.8
+
+- **A new look: neutral black or clean white, with rounder corners.** The pages are icons in a slim bar on the left (hover for the
+  name): Capture, Screenshots, Hotkeys and Clipboard at the top, **Library**, **...** (More) and **Settings** at the bottom. The teal
+  stays for the main action and what's picked. The library, the editor, the cards, the clipboard popup, trim and the notices match.
+- Same everything else: every button, key, setting, pipe command, menu id and status.json field is unchanged, and so are the editor's
+  colours and what's drawn on your pictures.
+
 ## What's new in 1.7
 
 - **OCR language** - **Reading text (OCR) > Language** on the Screenshots page picks which of the OCR languages **Windows already
